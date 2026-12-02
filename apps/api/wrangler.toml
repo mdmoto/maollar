@@ -1,0 +1,21 @@
+name = "maollar-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_VERSION = "1.0.0"
+ENVIRONMENT = "development"
+
+# 以下绑定在对应阶段启用；密钥用 `wrangler secret put`，不写在这里。
+# [[hyperdrive]]
+# binding = "DB"
+# id = "<hyperdrive id>"
+#
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "maollar-files"
+#
+# [[queues.producers]]
+# binding = "JOBS"
+# queue = "maollar-jobs"

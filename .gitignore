@@ -1,0 +1,18 @@
+node_modules/
+dist/
+build/
+.wrangler/
+.turbo/
+coverage/
+*.log
+.DS_Store
+
+# 密钥与本机配置，永远不提交
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+*.p12
+*.pfx
