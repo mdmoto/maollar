@@ -1,6 +1,7 @@
 {
   "name": "maollar",
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "engines": {
