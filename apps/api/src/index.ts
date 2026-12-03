@@ -75,7 +75,7 @@ function services(env: unknown): Services {
   return {
     mediaBaseUrl: e.MEDIA_BASE_URL ?? "https://media.maollar.com",
     fx: fxFor(e),
-    mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "Maollar" }) : unconfiguredMailer,
+    mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "MaoMall 猫楽商城" }) : unconfiguredMailer,
     files: r2Store(e.FILES),
     carriers: e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET }) : null,
     // 预付余额：负责人确认合规前保持关闭（WALLET_ENABLED = "true" 才开放）
@@ -90,13 +90,13 @@ function services(env: unknown): Services {
           })
         : null,
     intake: {
-      agentName: "Maollar intake AI",
+      agentName: "猫楽商城整理助手 MaoMall intake AI",
       agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null,
       extractor: e.GEMINI_API_KEY && e.GEMINI_MODEL ? geminiExtractor({ apiKey: e.GEMINI_API_KEY, model: e.GEMINI_MODEL }) : null,
     },
     auth: {
       rpId: e.RP_ID ?? "maollar.com",
-      rpName: "Maollar",
+      rpName: "MaoMall 猫楽商城",
       origins: (e.ORIGINS ?? "https://maollar.com").split(",").map((s) => s.trim()),
       admins: parseAdmins(e.ADMINS),
       pepper: e.AUTH_PEPPER,

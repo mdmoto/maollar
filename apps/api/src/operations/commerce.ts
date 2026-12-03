@@ -290,7 +290,7 @@ export const paymentsCheckout = defineOperation({
     const email = parse<{ shipTo?: { email?: string } }>(rows[0]?.contact)?.shipTo?.email;
     return stripe.createCheckout({
       orderId: input.orderId,
-      lines: lines.map((l) => ({ name: `Maollar ${l.skuId}`, unitPriceUsd: l.unitPriceUsd, qty: l.qty })),
+      lines: lines.map((l) => ({ name: `MaoMall ${l.skuId}`, unitPriceUsd: l.unitPriceUsd, qty: l.qty })),
       shipping: shipping.map((s, i) => ({ name: `Shipping ${i + 1}`, priceUsd: s.priceUsd })),
       email,
     });

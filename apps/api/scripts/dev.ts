@@ -87,10 +87,10 @@ const services: Services = {
     ];
   },
   features: { wallet: false },
-  intake: { agentName: "Maollar 整理助手", agentKey: platformKey, extractor: fakeExtractor },
+  intake: { agentName: "猫楽商城整理助手", agentKey: platformKey, extractor: fakeExtractor },
   auth: {
     rpId: "localhost",
-    rpName: "Maollar dev",
+    rpName: "MaoMall dev",
     origins: ["http://localhost:5173", "http://localhost:4173", "http://127.0.0.1:5173", "http://localhost:5174", "http://localhost:4174"],
     admins: { "admin@maollar.dev": "admin" },
     pepper: "dev-only-pepper",

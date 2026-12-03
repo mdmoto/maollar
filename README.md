@@ -18,6 +18,7 @@ AI 原生的跨境零利润商城：中国供应商自助上架，海外买家�
 | `packages/core` | 内核：事件存储、复式记账与记账规则、独立审计、签名树头 |
 | `packages/db` | Postgres 表结构（Drizzle）、只追加触发器、迁移脚本 |
 | `packages/shared` | 金额定点运算、零利润定价、档位、Merkle 树与证明（任何人可独立验证） |
+| `packages/brand` | 猫楽商城品牌：Noto Sans 字体、颜色、字号、招财猫 logo，买家端和商家端共用 |
 
 ## 开发
 

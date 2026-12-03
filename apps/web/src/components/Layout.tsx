@@ -46,11 +46,16 @@ export function Layout() {
       <header className="top">
         <div className="top-inner">
           <Link to="/" className="brand">
-            <img src="/logo-64.png" alt="" width="34" height="34" />
-            <span>maollar</span>
+            <img src="/logo-64.png" alt="" width="36" height="36" />
+            <span className="wordmark">
+              <span className="en">MaoMall</span>
+              <span className="zh">
+                猫楽商城
+              </span>
+            </span>
           </Link>
           <SearchBox />
-          <nav className="tools" aria-label="Maollar">
+          <nav className="tools" aria-label="MaoMall">
             <label className="ship-label" htmlFor="ship-to">
               {t("nav.shipTo")}
             </label>

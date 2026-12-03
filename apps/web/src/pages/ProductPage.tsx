@@ -54,10 +54,10 @@ export function ProductPage() {
     el.type = "application/ld+json";
     el.textContent = JSON.stringify(p.jsonLd);
     document.head.appendChild(el);
-    document.title = `${p.title} · Maollar`;
+    document.title = `${p.title} · MaoMall`;
     return () => {
       el.remove();
-      document.title = "Maollar";
+      document.title = "MaoMall 猫楽商城";
     };
   }, [p]);
 

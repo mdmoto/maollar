@@ -11,7 +11,7 @@ export function Shell() {
         <span className="brand">
           <img src="/logo-64.png" alt="" width="30" height="30" />
           <span>
-            喵樂商城
+            猫楽商城
             <small>商家</small>
           </span>
         </span>
@@ -26,7 +26,7 @@ export function Shell() {
         {supplier && supplier.status !== "approved" && !onSetup && <StatusNotice status={supplier.status} />}
         <Outlet />
         <p className="source-link" style={{ marginTop: "3rem" }}>
-          Maollar 以 AGPL-3.0 开源，<a href={SOURCE_URL}>查看源代码</a>
+          猫楽商城以 AGPL-3.0 开源，<a href={SOURCE_URL}>查看源代码</a>
         </p>
       </main>
     </div>

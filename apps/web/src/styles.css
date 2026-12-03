@@ -1,53 +1,13 @@
 /*
- * Maollar 买家端。
- * 品牌色取自招财猫 logo 的橙色；按钮和链接用加深的橙色（白底对比度 ≥ 4.5）。
- * 印章红只用于"工厂盖章确认"，形状始终是圆形印章，和橙色按钮区分开。
- * 一个字体家族覆盖拉丁、泰文、阿拉伯文，三种语言看起来一致。
+ * 猫楽商城 MaoMall 买家端。
+ * 颜色、字体、字号统一来自 packages/brand（猫楽商城品牌包），商家端用同一套。
  * 全部用逻辑属性（inline/block），阿拉伯语自动从右往左。
  */
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-@import "@fontsource/ibm-plex-sans-thai/400.css";
-@import "@fontsource/ibm-plex-sans-thai/600.css";
-@import "@fontsource/ibm-plex-sans-arabic/400.css";
-@import "@fontsource/ibm-plex-sans-arabic/600.css";
 
 :root {
-  --paper: #f4f4f2;
-  --sheet: #fdfdfc;
-  --ink: #15202f;
-  --ink-soft: #4d5868;
-  --ink-faint: #7c8695;
-  --rule: #d6dbd4;
-  --rule-soft: #e6e9e4;
-  --brand: #e95513;
-  --accent: #c4440c;
-  --accent-hover: #a8380a;
-  --accent-wash: #fbe9df;
-  --seal: #b3121a;
-  --kraft: #a9855a;
-  --ok: #2f6b45;
-  --ok-wash: #e9f2ec;
-  --warn-wash: #fbf3e6;
-
-  --font: "IBM Plex Sans", "IBM Plex Sans Thai", "IBM Plex Sans Arabic", system-ui, sans-serif;
-  --t-xs: 0.8125rem;
-  --t-s: 0.9375rem;
-  --t-m: 1rem;
-  --t-l: 1.25rem;
-  --t-xl: 1.75rem;
-  --t-xxl: clamp(2.1rem, 1.4rem + 3vw, 3.4rem);
-
-  --radius: 6px;
+  /* 颜色、字号、字重来自 @maollar/brand/tokens.css，这里只放买家端自己的布局变量 */
   --gap: clamp(1rem, 0.6rem + 1.6vw, 2rem);
-  --max: 74rem;
-}
-:lang(th) {
-  --font: "IBM Plex Sans Thai", "IBM Plex Sans", system-ui, sans-serif;
-}
-:lang(ar) {
-  --font: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+  --max: 76rem;
 }
 
 *,
@@ -62,20 +22,23 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--font);
+  font-family: var(--font-sans);
   font-size: var(--t-m);
-  line-height: 1.55;
-  font-feature-settings: "tnum" 0;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
-:lang(th) body,
-:lang(th) {
-  line-height: 1.7;
+:lang(th) body {
+  line-height: 1.75;
+}
+:lang(ar) body {
+  line-height: 1.75;
 }
 h1,
 h2,
 h3 {
-  font-weight: 600;
-  line-height: 1.2;
+  font-weight: var(--w-bold);
+  line-height: 1.25;
   margin: 0;
   text-wrap: balance;
 }
@@ -134,7 +97,7 @@ img {
 button,
 .button {
   font: inherit;
-  font-weight: 500;
+  font-weight: var(--w-medium);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: #fff;
@@ -254,21 +217,31 @@ select:focus {
   grid-area: brand;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   color: var(--ink);
   text-decoration: none;
-  font-weight: 600;
-  font-size: 1.125rem;
-  letter-spacing: -0.01em;
 }
 .brand img {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
 }
-.brand span {
-  font-size: 1.3rem;
+.wordmark {
+  display: grid;
+  line-height: 1.05;
+}
+.wordmark .en {
+  font-family: var(--font-latin), sans-serif;
+  font-size: 1.25rem;
+  font-weight: var(--w-heavy);
   letter-spacing: -0.02em;
-  color: var(--ink);
+}
+.wordmark .zh {
+  font-family: "Noto Sans SC Variable", "PingFang SC", sans-serif;
+  font-size: 0.6875rem;
+  font-weight: var(--w-medium);
+  letter-spacing: 0.32em;
+  color: var(--ink-soft);
+  margin-block-start: 0.15rem;
 }
 .search {
   grid-area: search;
@@ -293,7 +266,6 @@ select:focus {
   justify-content: flex-start;
   align-items: center;
   min-width: 0;
-  margin-inline-start: -0.5rem;
 }
 .account {
   grid-area: account;
@@ -340,7 +312,7 @@ select:focus {
   color: var(--ink);
   text-decoration: none;
   font-size: var(--t-s);
-  font-weight: 500;
+  font-weight: var(--w-medium);
 }
 .cart-link .count {
   min-width: 1.4rem;
@@ -519,7 +491,7 @@ main {
   text-underline-offset: 3px;
 }
 .card .price {
-  font-weight: 600;
+  font-weight: var(--w-bold);
 }
 .empty {
   padding: 3rem 0;
@@ -574,7 +546,7 @@ main {
   border-block-end: 0;
   margin-block-start: -1px;
   padding-block-start: 0.7rem;
-  font-weight: 600;
+  font-weight: var(--w-bold);
   font-size: var(--t-l);
 }
 .working .foot {
@@ -678,7 +650,7 @@ main {
 .big-price {
   color: var(--accent);
   font-size: var(--t-xl);
-  font-weight: 600;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 .options {
@@ -824,7 +796,7 @@ main {
   font-size: var(--t-s);
 }
 .agent code {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.875rem;
   background: var(--rule-soft);
   padding: 0.1rem 0.35rem;
@@ -947,13 +919,13 @@ main {
 .summary .total {
   border-block-start: 3px double var(--ink);
   padding-block-start: 0.6rem;
-  font-weight: 600;
+  font-weight: var(--w-bold);
   font-size: var(--t-l);
 }
 .status {
   display: inline-block;
   font-size: var(--t-xs);
-  font-weight: 500;
+  font-weight: var(--w-medium);
   padding: 0.15rem 0.6rem;
   border-radius: 1rem;
   border: 1px solid var(--rule);
@@ -1116,7 +1088,7 @@ footer .inner {
   text-underline-offset: 3px;
 }
 .tile .price {
-  font-weight: 600;
+  font-weight: var(--w-bold);
   font-size: 1.0625rem;
   color: var(--accent);
 }
@@ -1139,7 +1111,7 @@ footer .inner {
 
 /* ---------- AI 助手 ---------- */
 .ai-link {
-  font-weight: 500;
+  font-weight: var(--w-medium);
 }
 @media (max-width: 480px) {
   .account .ai-link {
@@ -1228,7 +1200,7 @@ footer .inner {
   border: 1.5px solid var(--ink);
   display: grid;
   place-items: center;
-  font-weight: 600;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 .endpoints {
@@ -1251,7 +1223,7 @@ footer .inner {
   min-width: 0;
 }
 code {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.875rem;
   background: var(--rule-soft);
   padding: 0.12rem 0.4rem;
@@ -1275,7 +1247,7 @@ button.copy {
   color: #e8ebe6;
   border-radius: var(--radius);
   padding: 0.9rem 1rem;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.55;
   overflow-x: auto;

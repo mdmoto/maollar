@@ -1,0 +1,26 @@
+/*
+ * 猫楽商城的字体：Noto Sans 一个家族覆盖拉丁文、中文、泰文、阿拉伯文。
+ * 同一套设计，笔画粗细、字怀和节奏一致；全部是可变字体（一个文件包含所有字重），OFL-1.1 免费商用。
+ * 中文按 Unicode 分片，页面用到哪些字才下载哪一片；下载完成前先用系统黑体显示，不会出现空白。
+ */
+@import "@fontsource-variable/noto-sans/wght.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+@import "@fontsource-variable/noto-sans-thai/wght.css";
+@import "@fontsource-variable/noto-sans-arabic/wght.css";
+
+:root {
+  --font-latin: "Noto Sans Variable", "Noto Sans";
+  --font-sans: var(--font-latin), "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans Thai Variable",
+    "Noto Sans Arabic Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+/* 各语言把自己的文字排在最前，标点和数字用该语言的字形 */
+:lang(zh) {
+  --font-sans: "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", var(--font-latin), system-ui, sans-serif;
+}
+:lang(th) {
+  --font-sans: "Noto Sans Thai Variable", "Noto Sans Thai", var(--font-latin), "Thonburi", system-ui, sans-serif;
+}
+:lang(ar) {
+  --font-sans: "Noto Sans Arabic Variable", "Noto Sans Arabic", var(--font-latin), "Geeza Pro", system-ui, sans-serif;
+}

@@ -13,6 +13,8 @@ import { Setup } from "./pages/Setup";
 import { Shipping } from "./pages/Shipping";
 import { Welcome } from "./pages/Welcome";
 import { SessionProvider, useSession } from "./session";
+import "@maollar/brand/fonts.css";
+import "@maollar/brand/tokens.css";
 import "./styles.css";
 
 function App() {
@@ -23,7 +25,7 @@ function App() {
     return (
       <div className="login">
         <div className="stack" style={{ maxWidth: 380 }}>
-          <p>这个账号不是商家账号。买家请前往 Maollar 商城。</p>
+          <p>这个账号不是商家账号。买家请前往猫楽商城买家页面。</p>
           <button className="quiet wide" onClick={signOut}>
             换个账号
           </button>

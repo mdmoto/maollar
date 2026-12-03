@@ -40,7 +40,7 @@ export const walletTopUp = defineOperation({
     if (amount < 5 || amount > 2000) throw new ApiError(400, "INVALID_INPUT", "top-up must be between 5 and 2000 USD");
     const buyerRef = buyerOf(ctx.actor!);
     const ref = `top_${ctx.idempotencyKey ?? crypto.randomUUID()}`.slice(0, 64);
-    return stripe.createCheckout({ orderId: ref, kind: "topup", buyerRef, lines: [{ name: "Maollar balance", unitPriceUsd: input.amountUsd, qty: 1 }], shipping: [] });
+    return stripe.createCheckout({ orderId: ref, kind: "topup", buyerRef, lines: [{ name: "MaoMall balance", unitPriceUsd: input.amountUsd, qty: 1 }], shipping: [] });
   },
 });
 

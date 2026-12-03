@@ -20,8 +20,8 @@ export function Welcome() {
   return (
     <div className="login">
       <div style={{ maxWidth: 420 }} className="stack">
-        <h1>欢迎加入 Maollar</h1>
-        <p>你受邀成为 Maollar 的供应商。商品直接卖给美国、泰国、沙特的买家和他们的 AI 购物助手。</p>
+        <h1>欢迎加入猫楽商城</h1>
+        <p>你受邀成为猫楽商城的供应商。商品直接卖给美国、泰国、沙特的买家和他们的 AI 购物助手。</p>
         <p className="muted">平台不赚差价：售价 = 你的出厂价 + 支付手续费 + 基金拨备 + 经营预算，每一笔都公开可查。</p>
         {error && <p className="error">{error}</p>}
         <button className="wide" onClick={join} disabled={busy}>

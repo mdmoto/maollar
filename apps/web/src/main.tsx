@@ -13,6 +13,8 @@ import { Orders } from "./pages/Orders";
 import { ProductPage } from "./pages/ProductPage";
 import { SignIn } from "./pages/SignIn";
 import { SessionProvider } from "./session";
+import "@maollar/brand/fonts.css";
+import "@maollar/brand/tokens.css";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(

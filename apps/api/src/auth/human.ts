@@ -82,8 +82,8 @@ export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, email
   ]);
   await mailer.send({
     to: email,
-    subject: `Maollar 登录验证码 / sign-in code: ${code}`,
-    text: `您的 Maollar 登录验证码是 ${code}，10 分钟内有效。\nYour Maollar sign-in code is ${code}. It expires in 10 minutes.\n\n如非本人操作，请忽略本邮件。If you did not request it, ignore this e-mail.`,
+    subject: `猫楽商城登录验证码 / MaoMall sign-in code: ${code}`,
+    text: `您的猫楽商城登录验证码是 ${code}，10 分钟内有效。\nYour MaoMall sign-in code is ${code}. It expires in 10 minutes.\n\n如非本人操作，请忽略本邮件。If you did not request it, ignore this e-mail.`,
   });
   return { sent: true };
 }

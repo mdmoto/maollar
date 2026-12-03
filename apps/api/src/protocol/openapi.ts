@@ -47,7 +47,7 @@ export function openApiDocument(ops: readonly Operation[], serverUrl: string, so
   return {
     openapi: "3.1.0",
     info: {
-      title: "Maollar API",
+      title: "MaoMall API",
       version: API_VERSION,
       description: "Zero-profit cross-border marketplace. Every operation is also exposed as an MCP tool at /mcp.",
       license: { name: "AGPL-3.0-only", identifier: "AGPL-3.0-only" },

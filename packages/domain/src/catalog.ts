@@ -186,7 +186,7 @@ export function toJsonLd(p: CatalogProduct, _opts: CatalogOptions): Record<strin
         price: Number(s.price.priceUsd).toFixed(2),
         priceCurrency: "USD",
         availability: "https://schema.org/InStock",
-        seller: { "@type": "Organization", name: "Maollar" },
+        seller: { "@type": "Organization", name: "MaoMall" },
       };
     }
     return node;

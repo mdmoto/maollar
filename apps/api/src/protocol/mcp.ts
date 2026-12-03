@@ -51,7 +51,7 @@ export async function handleMcp(
           capabilities: { tools: { listChanged: false } },
           serverInfo,
           instructions:
-            "Maollar is a zero-profit marketplace. Query tools are read-only; command tools need an idempotencyKey. Amounts are decimal strings.",
+            "MaoMall (猫楽商城) is a zero-profit marketplace. Query tools are read-only; command tools need an idempotencyKey. Amounts are decimal strings.",
         });
       }
       case "ping":

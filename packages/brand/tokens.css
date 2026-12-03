@@ -1,0 +1,45 @@
+/*
+ * 猫楽商城 MaoMall 的颜色和字号。买家端、商家端共用，改这里两边一起变。
+ *
+ * 颜色
+ *   品牌橙：招财猫 logo 原色，只用在 logo 和少量强调（购物车数量）
+ *   行动橙：按钮、链接、价格；比 logo 深一档，白底上的对比度 ≥ 4.5（WCAG AA）
+ *   印章红：只用于"工厂盖章确认"，形状始终是圆形印章
+ *   牛皮纸色：AI 识别、还没被工厂确认的内容（虚线下划线）
+ *
+ * 字号：以 16px 为正文，按 1.2 的比例上下取值；标题用 650–700 字重，正文 400，强调 550–600。
+ */
+:root {
+  --paper: #f5f5f2;
+  --sheet: #ffffff;
+  --ink: #1d232b;
+  --ink-soft: #4f5864;
+  --ink-faint: #7d8592;
+  --rule: #dcddd8;
+  --rule-soft: #ebebe7;
+
+  --brand: #e95513;
+  --accent: #c4440c;
+  --accent-hover: #a8380a;
+  --accent-wash: #fdeee5;
+  --seal: #b3121a;
+  --kraft: #a9855a;
+  --ok: #2f6b45;
+  --ok-wash: #eaf3ed;
+  --warn-wash: #fcf4e8;
+
+  --t-xs: 0.8125rem;
+  --t-s: 0.9375rem;
+  --t-m: 1rem;
+  --t-l: 1.2rem;
+  --t-xl: 1.5rem;
+  --t-xxl: clamp(2rem, 1.4rem + 2.6vw, 3rem);
+
+  --w-regular: 400;
+  --w-medium: 550;
+  --w-bold: 650;
+  --w-heavy: 720;
+
+  --radius: 8px;
+  --radius-s: 6px;
+}

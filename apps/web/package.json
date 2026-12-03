@@ -11,9 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "^5.3.0",
-    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
-    "@fontsource/ibm-plex-sans-thai": "^5.3.0",
+    "@maollar/brand": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.7"

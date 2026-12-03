@@ -1,33 +1,17 @@
 /*
- * 供应商端视觉：工厂老板桌上的单据——复写纸、圆珠笔蓝黑墨水、营业执照的宋体、公章的朱红。
- * 朱红只用于"盖章确认"这一件事；AI 推断的内容用牛皮纸色虚线，等商家确认。
+ * 猫楽商城商家端。颜色、字体、字号来自 packages/brand，和买家端是同一套。
+ * 商家端自己的气质在版式上：单据式的确认单、盖章确认；印章红只用于盖章，AI 识别的内容用牛皮纸色虚线。
  */
 :root {
-  --paper: #f5f7f4;
-  --sheet: #fcfdfb;
-  --ink: #1f2b3d;
-  --ink-soft: #55606f;
-  --carbon: #3346b0;
-  --carbon-wash: #e8ebf7;
-  --seal: #c4161c;
-  --kraft: #a9855a;
-  --rule: #d3d8d0;
+  /* 商家端沿用的变量名，指向品牌色 */
+  --carbon: var(--accent);
+  --carbon-wash: var(--accent-wash);
   --amber: #9a5b00;
-  --ok: #2d6a3e;
-
-  --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
-  --font-doc: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", serif;
-
-  /* 字号：1.25 比例 */
-  --t-xs: 0.8125rem;
-  --t-s: 0.9375rem;
+  --font-body: var(--font-sans);
+  --font-doc: var(--font-sans);
+  /* 老板们常在手机上看，正文比买家端大一号 */
   --t-m: 1.0625rem;
-  --t-l: 1.3125rem;
-  --t-xl: 1.6875rem;
-  --t-xxl: 2.125rem;
-
   --gap: 1rem;
-  --radius: 6px;
 }
 
 * {
@@ -40,7 +24,8 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 1.65;
+  text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
@@ -54,8 +39,7 @@ a {
 h1,
 h2,
 h3 {
-  font-family: var(--font-doc);
-  font-weight: 700;
+  font-weight: var(--w-bold);
   line-height: 1.3;
   margin: 0;
 }
@@ -109,7 +93,7 @@ p {
 }
 .rail a[aria-current="page"] {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: var(--w-bold);
   box-shadow: inset 0 3px 0 var(--carbon);
 }
 .main {
@@ -148,7 +132,7 @@ p {
     line-height: 1.2;
     font-family: var(--font-doc);
     font-size: var(--t-l);
-    font-weight: 700;
+    font-weight: var(--w-bold);
     padding: 0 1.25rem 1.5rem;
   }
   .rail a {
@@ -194,9 +178,10 @@ button,
 .button {
   font: inherit;
   font-size: var(--t-m);
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--sheet);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: var(--w-medium);
   border-radius: var(--radius);
   padding: 0.7rem 1.2rem;
   min-height: 48px;
@@ -205,6 +190,11 @@ button,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+button:hover:not(:disabled),
+.button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 button.quiet,
 .button.quiet {
@@ -373,7 +363,7 @@ select:focus {
 }
 .seal text {
   font-family: var(--font-doc);
-  font-weight: 700;
+  font-weight: var(--w-bold);
   fill: var(--seal);
 }
 .seal.stamping {
@@ -401,11 +391,20 @@ select:focus {
     opacity: 0.92;
   }
 }
+button.quiet:hover:not(:disabled),
+.button.quiet:hover {
+  background: var(--sheet);
+  border-color: var(--ink-soft);
+}
+button.stamp:hover:not(:disabled) {
+  background: #8f0e15;
+  border-color: #8f0e15;
+}
 button.stamp {
   background: var(--seal);
   border-color: var(--seal);
   font-family: var(--font-doc);
-  font-weight: 700;
+  font-weight: var(--w-bold);
   letter-spacing: 0.15em;
 }
 
@@ -519,7 +518,7 @@ button.stamp {
 }
 .progress li[data-state="now"] {
   color: var(--carbon);
-  font-weight: 600;
+  font-weight: var(--w-bold);
 }
 
 /* ---------- 步骤（入驻：确实是先后顺序） ---------- */
