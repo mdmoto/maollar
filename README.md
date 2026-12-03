@@ -14,6 +14,7 @@ AI 原生的跨境零利润商城：中国供应商自助上架，海外买家�
 | `apps/supplier` | 供应商端 |
 | `apps/admin` | 平台后台：审核、退款、应付、公开账本、邀请商家 |
 | `apps/transparency` | 公开账本（透明度站）：资金、平台利润恒为 0、Maocoin 发行与兑换、链上对账，公开只读 |
+| `apps/about` | 介绍页 about.maollar.com（英语、中文）：价格公式、订单流程、AI 接入、公开账本、猫币与 MAO、进度；maollar.com 暂时不动 |
 | `apps/signer` | 兑换签名服务：独立部署，唯一持有热钱包私钥；只发放账本已预留的兑换，对账不平自动暂停（目前只支持 Devnet） |
 | `packages/domain` | 供应商入驻、商品上架（AI 做事、人确认属实）、视图投影、公开目录与 JSON-LD |
 | `packages/core` | 内核：事件存储、复式记账与记账规则、独立审计、签名树头 |

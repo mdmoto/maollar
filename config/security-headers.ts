@@ -5,7 +5,7 @@
  * 重点是内容安全策略（CSP）：脚本只能来自本站，阻止被注入的脚本偷走登录令牌（令牌存在 localStorage）。
  * 接口地址取构建时的 VITE_API_BASE。
  */
-type App = "web" | "supplier" | "admin" | "transparency";
+type App = "web" | "supplier" | "admin" | "transparency" | "about";
 
 function csp(app: App, api: string) {
   const google = "https://accounts.google.com/gsi/";
@@ -61,7 +61,7 @@ export function securityHeaders(app: App): HeadersPlugin {
         "  X-Content-Type-Options: nosniff",
         "  X-Frame-Options: DENY",
         // 冻结链接带令牌：跨站只发送来源，不发送完整地址
-        `  Referrer-Policy: ${app === "transparency" ? "no-referrer" : "strict-origin-when-cross-origin"}`,
+        `  Referrer-Policy: ${app === "transparency" || app === "about" ? "no-referrer" : "strict-origin-when-cross-origin"}`,
         "  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()",
         "  Strict-Transport-Security: max-age=31536000; includeSubDomains",
         "  Cross-Origin-Opener-Policy: same-origin-allow-popups",
