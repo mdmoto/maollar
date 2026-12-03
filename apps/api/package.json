@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:local": "tsx scripts/dev.ts"
   },
   "dependencies": {
     "@maollar/core": "workspace:*",
@@ -21,8 +22,10 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
     "@electric-sql/pglite": "^0.6.1",
+    "@hono/node-server": "^2.1.11",
     "@maollar/db": "workspace:*",
     "@types/node": "^22",
+    "tsx": "^4.23.15",
     "vitest": "^3.2.0",
     "wrangler": "^4.0.0"
   }

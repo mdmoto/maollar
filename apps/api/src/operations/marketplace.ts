@@ -495,3 +495,77 @@ export const MARKETPLACE_OPERATIONS = [
   catalogSearch,
   catalogGetProduct,
 ] as const;
+
+// ---------- 商家自己的资料、运费设置、商品详情（供应商端界面用） ----------
+
+function ownSupplier(ctx: OpContext, supplierId: string) {
+  const a = actorOf(ctx);
+  const ok = a.kind === "admin" || (a.kind === "supplier" && a.id === supplierId) || (a.kind === "agent" && a.onBehalfOf === `supplier:${supplierId}`);
+  if (!ok) throw new ApiError(403, "FORBIDDEN", "not acting for this supplier");
+}
+const j = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
+
+export const supplierGet = defineOperation({
+  id: "supplier.get",
+  kind: "query",
+  audience: ["supplier", "agent", "admin"],
+  scope: ["catalog.write", "orders.fulfil"],
+  summary: { en: "The supplier's own profile, review status and shipping settings.", zh: "商家自己的资料、审核状态和运费设置。" },
+  input: z.object({ supplierId: id }),
+  output: z.object({
+    supplierId: id,
+    status: z.string(),
+    companyName: z.string().nullable(),
+    companyNameEn: z.string().nullable(),
+    province: z.string().nullable(),
+    city: z.string().nullable(),
+    categories: z.array(z.string()),
+    documents: z.array(z.record(z.string(), z.unknown())),
+    provenance: z.record(z.string(), z.string()),
+    attestation: z.unknown(),
+    rejection: z.unknown(),
+    shipping: z.array(z.object({ market: z.string(), rule: z.record(z.string(), z.unknown()) })),
+  }),
+  async handler(input, ctx) {
+    ownSupplier(ctx, input.supplierId);
+    const { rows } = await ctx.db().query<Record<string, unknown>>("SELECT * FROM suppliers_view WHERE id = $1", [input.supplierId]);
+    const s = rows[0];
+    if (!s) throw new ApiError(404, "NOT_FOUND", "supplier not found");
+    const { rows: ship } = await ctx.db().query<{ market: string; rule: unknown }>("SELECT market, rule FROM shipping_view WHERE supplier_id = $1 ORDER BY market", [input.supplierId]);
+    return {
+      supplierId: input.supplierId,
+      status: String(s.status),
+      companyName: (s.company_name as string) ?? null,
+      companyNameEn: (s.company_name_en as string) ?? null,
+      province: (s.province as string) ?? null,
+      city: (s.city as string) ?? null,
+      categories: j<string[]>(s.categories),
+      documents: j<Record<string, unknown>[]>(s.documents),
+      provenance: j<Record<string, string>>(s.provenance),
+      attestation: j(s.attestation),
+      rejection: j(s.rejection),
+      shipping: ship.map((r) => ({ market: r.market, rule: j<Record<string, unknown>>(r.rule) })),
+    };
+  },
+});
+
+export const productGet = defineOperation({
+  id: "product.get",
+  kind: "query",
+  audience: ["supplier", "agent", "admin"],
+  scope: "catalog.write",
+  summary: { en: "A product as its supplier sees it, including drafts, with every fact's provenance.", zh: "商家视角的商品（含草稿），每条信息带来源等级。" },
+  input: z.object({ productId: id }),
+  output: z.object({ product: z.record(z.string(), z.unknown()), skus: z.array(z.record(z.string(), z.unknown())) }),
+  async handler(input, ctx) {
+    const { rows } = await ctx.db().query<Record<string, unknown>>("SELECT * FROM products_view WHERE id = $1", [input.productId]);
+    const p = rows[0];
+    if (!p) throw new ApiError(404, "NOT_FOUND", "product not found");
+    ownSupplier(ctx, String(p.supplier_id));
+    const { rows: skus } = await ctx.db().query<Record<string, unknown>>("SELECT * FROM skus_view WHERE product_id = $1 ORDER BY id", [input.productId]);
+    const clean = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" && /^[[{]/.test(v) ? j(v) : v]));
+    return { product: clean(p), skus: skus.map(clean) };
+  },
+});
+
+export const SUPPLIER_VIEW_OPERATIONS = [supplierGet, productGet] as const;

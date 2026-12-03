@@ -30,6 +30,28 @@ export function createApp(deps: AppDeps) {
     c.header("Link", `<${SOURCE_URL}>; rel="source"`, { append: true });
   });
 
+  // 跨域：只允许配置的前端来源（买家端、供应商端、后台）；AI 等服务端调用不受影响
+  app.use("*", async (c, next) => {
+    const origin = c.req.header("origin");
+    const allowed = origin && deps.services(c.env).auth.origins.includes(origin);
+    if (c.req.method === "OPTIONS" && origin) {
+      if (!allowed) return c.body(null, 403);
+      return c.body(null, 204, {
+        "access-control-allow-origin": origin,
+        "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+        "access-control-allow-headers": "authorization, content-type, idempotency-key, maollar-version",
+        "access-control-max-age": "600",
+        vary: "Origin",
+      });
+    }
+    await next();
+    if (allowed) {
+      c.header("access-control-allow-origin", origin);
+      c.header("access-control-expose-headers", "maollar-version, link");
+      c.header("vary", "Origin", { append: true });
+    }
+  });
+
   app.get("/health", (c) => c.json({ status: "ok", version: deps.version, source: SOURCE_URL }));
 
   // 每个请求只建一个数据库连接、只认证一次

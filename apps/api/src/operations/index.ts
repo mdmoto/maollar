@@ -194,7 +194,7 @@ import { COMMERCE_OPERATIONS } from "./commerce.js";
 import { FILE_OPERATIONS } from "./files.js";
 import { IDENTITY_OPERATIONS } from "./identity.js";
 import { INTAKE_OPERATIONS } from "./intake.js";
-import { MARKETPLACE_OPERATIONS } from "./marketplace.js";
+import { MARKETPLACE_OPERATIONS, SUPPLIER_VIEW_OPERATIONS } from "./marketplace.js";
 import { WALLET_OPERATIONS } from "./wallet.js";
 
 export const OPERATIONS = [
@@ -208,6 +208,7 @@ export const OPERATIONS = [
   ...FILE_OPERATIONS,
   ...INTAKE_OPERATIONS,
   ...MARKETPLACE_OPERATIONS,
+  ...SUPPLIER_VIEW_OPERATIONS,
   ...COMMERCE_OPERATIONS,
   ...WALLET_OPERATIONS,
 ] as const;
