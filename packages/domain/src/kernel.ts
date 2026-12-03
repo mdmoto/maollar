@@ -7,12 +7,13 @@ import { intakeEvents } from "./intake.js";
 import { mandateEvents } from "./mandate.js";
 import { productEvents } from "./product.js";
 import { supplierEvents } from "./supplier.js";
+import { exchangeEvents } from "./exchange.js";
 
 export type DomainKernel = Kernel;
 
 /** 带领域事件结构和视图投影的内核 */
 export const domainKernel: DomainKernel = createKernel({
-  schemas: { ...supplierEvents, ...productEvents, ...mandateEvents, ...intakeEvents, ...buyerEvents, ...shippingEvents, ...orderEvents },
+  schemas: { ...supplierEvents, ...productEvents, ...mandateEvents, ...intakeEvents, ...buyerEvents, ...shippingEvents, ...orderEvents, ...exchangeEvents },
   projectors: PROJECTORS,
   views: VIEWS,
 });

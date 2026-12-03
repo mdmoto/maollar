@@ -17,6 +17,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
+import { memoryChain, processPayouts, reconcile, type SignerConfig } from "@maollar/signer";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BUYER_URL = process.env.BUYER_URL ?? "http://localhost:4174";
@@ -25,6 +26,7 @@ for (const s of loadMigrationStatements()) await pg.exec(s);
 const db = pg as unknown as Db;
 
 const lastCodes = new Map<string, string>();
+const lastMails = new Map<string, string>();
 const platformKey = toBase64url(new Uint8Array(await crypto.subtle.exportKey("raw", ((await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair).publicKey)));
 
 /** 模拟识别：从商家的一句话里取价格、起订量、发货天数，其余给出示例内容 */
@@ -69,6 +71,7 @@ const services: Services = {
     async send(m) {
       const code = /(\d{6})/.exec(m.text)?.[1] ?? "";
       lastCodes.set(m.to, code);
+      lastMails.set(m.to, `${m.subject}\n\n${m.text}`);
       console.log(`[dev mail] ${m.to}: ${code}`);
     },
   },
@@ -90,6 +93,18 @@ const services: Services = {
     ];
   },
   features: { wallet: false },
+  // 兑换演示：本地链（内存），签名服务在本进程里每 3 秒运行一次
+  exchange: {
+    network: "localnet",
+    mint: "LocalMaoMint111111111111111111111111111111",
+    reserveAddress: "LocalReserve11111111111111111111111111111",
+    hotAddress: "HotWa11et1111111111111111111111111111111111",
+    limits: { minimum: "1", perTx: "5000", perUserDay: "20000", platformDay: "1000000" },
+    addressChangeDays: 7,
+    freezeUrl: `${BUYER_URL}/freeze`,
+  },
+  // 本地演示数据，页面上会标明"演示"
+  price: { enabled: true, fetch: async () => ({ priceUsd: "0.0100", source: "Demo data", url: null, at: new Date().toISOString(), demo: true }) },
   intake: { agentName: "猫楽商城整理助手", agentKey: platformKey, extractor: fakeExtractor },
   auth: {
     rpId: "localhost",
@@ -109,6 +124,20 @@ const { supplierId } = await suppliers.invite(db, { kind: "partner", id: "dev-pa
 console.log(`[dev] invited supplier ${supplierId} (boss@factory.dev)`);
 
 const app = createApp({ version: "dev", operations: OPERATIONS, db: () => db, services: () => services });
+app.get("/dev/last-mail", (c) => c.text(lastMails.get(String(c.req.query("email")).toLowerCase()) ?? ""));
+/** 演示用：给买家一笔已收货的订单奖励（第 1 档每美元 1000 Maocoin） */
+app.post("/dev/reward", async (c) => {
+  const email = String(c.req.query("email")).toLowerCase();
+  const usd = String(c.req.query("usd") ?? "20");
+  const { rows } = await db.query<{ principal_id: string }>("SELECT principal_id FROM accounts WHERE email = $1 AND kind = 'buyer'", [email]);
+  if (!rows[0]) return c.json({ error: "no buyer with this e-mail" }, 404);
+  const orderId = `dev_${Date.now()}`;
+  const sys = { kind: "provider" as const, id: "dev" };
+  const pub = { orderId, buyerRef: rows[0].principal_id, provider: "dev", amountUsd: usd, providerFeeUsd: "0", eligibleUsd: usd, payables: [{ supplierId: "dev", amountUsd: "0.01" }] };
+  await domainKernel.commit(db, { streamType: "dev-order", streamId: orderId, expectedVersion: 0, type: "PaymentCaptured", public: pub, actor: sys });
+  await domainKernel.commit(db, { streamType: "dev-order", streamId: orderId, expectedVersion: 1, type: "DeliveryConfirmed", public: { orderId }, actor: sys });
+  return c.json({ ok: true, orderId });
+});
 app.get("/dev/last-code", (c) => c.json({ code: lastCodes.get(String(c.req.query("email")).toLowerCase()) ?? null }));
 
 app.get("/dev/pay/:orderId", async (c) => {
@@ -135,6 +164,18 @@ app.post("/dev/pay/:orderId", async (c) => {
 });
 
 serve({ fetch: app.fetch, port: PORT });
+
+// 本地签名服务：链是内存模拟的，假定创世 1 亿枚已铸造（热钱包 10 万，其余在储备）
+const chain = memoryChain({ hot: 100_000n * 10n ** 8n, reserve: (100_000_000n - 100_000n) * 10n ** 8n });
+const signerCfg: SignerConfig = { limits: services.exchange.limits, genesisAllowance: 100_000_000n * 10n ** 8n };
+let ticks = 0;
+setInterval(() => {
+  void (async () => {
+    const r = await processPayouts(db, chain, signerCfg);
+    if (r.sent.length || r.settled.length || r.failed.length) console.log(`[dev signer] ${JSON.stringify(r)}`);
+    if (ticks++ % 10 === 0) await reconcile(db, chain, signerCfg);
+  })().catch((e) => console.error("[dev signer]", e));
+}, 3000);
 const n = await seedCatalog(app, (e) => lastCodes.get(e.toLowerCase()));
 console.log(`[dev] seeded ${n} approved products`);
 console.log(`[dev] Maollar API on http://localhost:${PORT}`);

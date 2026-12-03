@@ -30,6 +30,16 @@ export function testServices(
     features,
     carriers: null,
     intake,
+    exchange: {
+      network: "localnet",
+      mint: "MaoTestMint1111111111111111111111111111111",
+      reserveAddress: null,
+      hotAddress: null,
+      limits: { minimum: "1", perTx: "5000", perUserDay: "8000", platformDay: "100000" },
+      addressChangeDays: 7,
+      freezeUrl: "http://localhost:5174/freeze",
+    },
+    price: { enabled: false, fetch: async () => null },
     auth: {
       rpId: "localhost",
       rpName: "Maollar test",

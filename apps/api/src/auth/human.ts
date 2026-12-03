@@ -12,6 +12,7 @@ import { buyerCommands, domainKernel } from "@maollar/domain";
 import { ApiError } from "../protocol/registry.js";
 import type { AuthConfig, Mailer } from "./config.js";
 import { verifyIdToken, type OidcProvider } from "./oidc.js";
+import { antiPhishingFor, antiPhishingLine } from "./security.js";
 
 /**
  * 人的登录：邮箱验证码 → 会话；登录后可注册通行密钥，之后用通行密钥直接登录。
@@ -83,7 +84,7 @@ export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, email
   await mailer.send({
     to: email,
     subject: `猫楽商城登录验证码 / MaoMall sign-in code: ${code}`,
-    text: `您的猫楽商城登录验证码是 ${code}，10 分钟内有效。\nYour MaoMall sign-in code is ${code}. It expires in 10 minutes.\n\n如非本人操作，请忽略本邮件。If you did not request it, ignore this e-mail.`,
+    text: `${antiPhishingLine(await antiPhishingFor(db, email))}您的猫楽商城登录验证码是 ${code}，10 分钟内有效。\nYour MaoMall sign-in code is ${code}. It expires in 10 minutes.\n\n如非本人操作，请忽略本邮件。If you did not request it, ignore this e-mail.`,
   });
   return { sent: true };
 }

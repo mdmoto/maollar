@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
 import { r2Store } from "./files/store.js";
 import { airwallexFx } from "./integrations/airwallex.js";
+import { dexscreenerPrice } from "./integrations/dexscreener.js";
 import { cloudflareMailer, type SendEmailBinding } from "./integrations/cloudflare-email.js";
 import { fourPxQuoter } from "./integrations/fourpx.js";
 import { geminiExtractor } from "./integrations/gemini.js";
@@ -56,6 +57,15 @@ type Env = {
   APPLE_CLIENT_IDS?: string;
   /** 平台素材识别 AI 的 Ed25519 公钥（base64url），商家授权时使用 */
   INTAKE_AGENT_PUBLIC_KEY?: string;
+  /** 兑换（docs/06 §13）：EXCHANGE_NETWORK = devnet 时开放；不设则关闭。主网需负责人单独确认后另行加入 */
+  EXCHANGE_NETWORK?: string;
+  MAO_MINT?: string;
+  MAO_RESERVE_ADDRESS?: string;
+  MAO_HOT_ADDRESS?: string;
+  /** "最少,单笔上限,每人每日,全平台每日"，例如 "1,5000,20000,1000000"（数额待定，docs/07 A26） */
+  EXCHANGE_LIMITS?: string;
+  /** 透明度站显示二级市场价格（docs/06 §13.6） */
+  PRICE_ENABLED?: string;
 };
 
 const list = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -68,6 +78,21 @@ function fxFor(e: Env): Services["fx"] {
   const key = `${e.AIRWALLEX_CLIENT_ID}:${environment}`;
   if (fxMemo?.key !== key) fxMemo = { key, fn: airwallexFx({ clientId: e.AIRWALLEX_CLIENT_ID, apiKey: e.AIRWALLEX_API_KEY, environment }) };
   return fxMemo.fn;
+}
+
+function exchangeConfig(e: Env): Services["exchange"] {
+  const [minimum = "1", perTx = "5000", perUserDay = "20000", platformDay = "1000000"] = list(e.EXCHANGE_LIMITS);
+  const origin = (e.ORIGINS ?? "https://maollar.com").split(",")[0]!.trim();
+  return {
+    // 只认 devnet；任何其他值（包括主网）都视为关闭
+    network: e.EXCHANGE_NETWORK === "devnet" ? "devnet" : null,
+    mint: e.MAO_MINT ?? null,
+    reserveAddress: e.MAO_RESERVE_ADDRESS ?? null,
+    hotAddress: e.MAO_HOT_ADDRESS ?? null,
+    limits: { minimum, perTx, perUserDay, platformDay },
+    addressChangeDays: 7,
+    freezeUrl: `${origin}/freeze`,
+  };
 }
 
 function services(env: unknown): Services {
@@ -95,6 +120,11 @@ function services(env: unknown): Services {
       agentName: "猫楽商城整理助手 MaoMall intake AI",
       agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null,
       extractor: e.GEMINI_API_KEY && e.GEMINI_MODEL ? geminiExtractor({ apiKey: e.GEMINI_API_KEY, model: e.GEMINI_MODEL }) : null,
+    },
+    exchange: exchangeConfig(e),
+    price: {
+      enabled: e.PRICE_ENABLED === "true" && Boolean(e.MAO_MINT),
+      fetch: e.MAO_MINT ? dexscreenerPrice({ mint: e.MAO_MINT }) : async () => null,
     },
     auth: {
       rpId: e.RP_ID ?? "maollar.com",

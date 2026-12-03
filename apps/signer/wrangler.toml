@@ -1,0 +1,22 @@
+# 兑换签名服务：与接口（maollar-api）分开部署，只有它持有热钱包私钥（docs/06 §13.5）
+name = "maollar-signer"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[vars]
+# 只支持 devnet；不设或其他值则不运行。主网需负责人单独确认（AGENTS.md 第 7 条）
+EXCHANGE_NETWORK = "devnet"
+SOLANA_RPC_URL = "https://api.devnet.solana.com"
+# MAO_MINT = "<devnet-setup 输出的 mint 地址>"
+# MAO_RESERVE_ADDRESS = "<devnet-setup 输出的储备钱包地址>"
+# EXCHANGE_LIMITS = "1,5000,20000,1000000"   # 数额待定（docs/07 A26），须与接口一致
+# 密钥用 `wrangler secret put SIGNER_SECRET_KEY` 设置，绝不写在这里
+
+[triggers]
+crons = ["* * * * *"]
+
+# [[hyperdrive]]
+# binding = "DB"
+# id = "<hyperdrive id>"

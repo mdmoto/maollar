@@ -16,3 +16,6 @@ coverage/
 *.key
 *.p12
 *.pfx
+
+# 兑换签名服务的本地 Devnet 钥匙（apps/signer/scripts/devnet-setup.ts 生成）
+.devnet/

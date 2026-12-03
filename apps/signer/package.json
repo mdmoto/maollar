@@ -1,0 +1,35 @@
+{
+  "name": "@maollar/signer",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/lib.ts"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "devnet:setup": "tsx scripts/devnet-setup.ts"
+  },
+  "dependencies": {
+    "@maollar/core": "workspace:*",
+    "@maollar/domain": "workspace:*",
+    "@maollar/shared": "workspace:*",
+    "@solana-program/memo": "^0.16.0",
+    "@solana-program/system": "^0.16.0",
+    "@solana-program/token-2022": "^0.20.2",
+    "@solana/kit": "^8.6.0",
+    "postgres": "^3.4.10"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "@electric-sql/pglite": "^0.6.1",
+    "@maollar/db": "workspace:*",
+    "@types/node": "^22",
+    "tsx": "^4.23.15",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.0.0"
+  }
+}

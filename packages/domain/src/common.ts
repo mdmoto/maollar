@@ -13,7 +13,11 @@ export type DomainErrorCode =
   | "INCOMPLETE"
   | "FIELD_LOCKED"
   | "INVALID_REFERENCE"
-  | "FX_UNAVAILABLE";
+  | "FX_UNAVAILABLE"
+  | "EXCHANGE_PAUSED"
+  | "EXCHANGE_ON_HOLD"
+  | "EXCHANGE_LIMIT"
+  | "INSUFFICIENT_MAOCOIN";
 
 const STATUS: Record<DomainErrorCode, number> = {
   NOT_FOUND: 404,
@@ -26,6 +30,10 @@ const STATUS: Record<DomainErrorCode, number> = {
   FIELD_LOCKED: 422,
   INVALID_REFERENCE: 422,
   FX_UNAVAILABLE: 503,
+  EXCHANGE_PAUSED: 503,
+  EXCHANGE_ON_HOLD: 423,
+  EXCHANGE_LIMIT: 422,
+  INSUFFICIENT_MAOCOIN: 422,
 };
 
 export class DomainError extends Error {

@@ -2,7 +2,7 @@ import type { Actor, Db } from "@maollar/core";
 import type { AuthConfig, Mailer } from "../auth/config.js";
 import type { FileStore } from "../files/store.js";
 import type { StripeClient } from "../integrations/stripe.js";
-import type { CarrierQuoter, ListingExtractor } from "@maollar/domain";
+import type { CarrierQuoter, ExchangeLimits, ListingExtractor } from "@maollar/domain";
 import { z } from "zod/v4";
 
 /**
@@ -27,7 +27,25 @@ export type Services = {
   /** 平台素材识别 AI：模型未选定前 extractor 为 null */
   intake: { agentName: string; agentKey: string | null; extractor: ListingExtractor | null };
   fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
+  /** Maocoin → MAO 兑换（docs/06 §13）；network 为 null 时兑换未开放。主网需负责人单独确认（AGENTS.md 第 7 条） */
+  exchange: ExchangeConfig;
+  /** 透明度站的二级市场价格（docs/06 §13.6）；enabled 为 false 时不显示 */
+  price: { enabled: boolean; fetch(): Promise<MarketPrice | null> };
 };
+
+export type ExchangeConfig = {
+  network: "devnet" | "localnet" | null;
+  mint: string | null;
+  reserveAddress: string | null;
+  hotAddress: string | null;
+  limits: ExchangeLimits;
+  /** 更换收币地址的等待天数 */
+  addressChangeDays: number;
+  /** 邮件里冻结链接的页面，例如 https://maollar.com/freeze */
+  freezeUrl: string;
+};
+
+export type MarketPrice = { priceUsd: string; source: string; url: string | null; at: string; demo: boolean };
 
 /** 已认证的调用方：人（会话）或 AI（授权凭证签名） */
 export type Caller = {
