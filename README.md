@@ -14,14 +14,16 @@ AI 原生的跨境零利润商城：中国供应商自助上架，海外买家�
 | `apps/supplier` | 供应商端 |
 | `apps/admin` | 平台后台 |
 | `apps/transparency` | 透明度站与兑换 |
-| `packages/db` | Postgres 表结构（Drizzle）与只追加约束 |
-| `packages/shared` | 共用类型和金额工具 |
+| `packages/core` | 内核：事件存储、复式记账与记账规则、独立审计、签名树头 |
+| `packages/db` | Postgres 表结构（Drizzle）、只追加触发器、迁移脚本 |
+| `packages/shared` | 金额定点运算、零利润定价、档位、Merkle 树与证明（任何人可独立验证） |
 
 ## 开发
 
 ```bash
 pnpm install
 pnpm typecheck
+pnpm test        # 测试使用内嵌 Postgres（PGlite），不需要数据库
 pnpm --filter @maollar/api dev
 ```
 
@@ -29,7 +31,7 @@ pnpm --filter @maollar/api dev
 
 ## 当前阶段
 
-阶段 0（准备）：骨架、文档和数据库表结构草案已建立，等待「待确认事项」定案后进入阶段 1。详见 `docs/05-路线图与待确认.md`。
+内核与协议层已完成：只追加事件日志、RFC 6962 Merkle 证明、复式记账（零平台利润由数据库强制）、公开审计重放，以及由同一份定义生成的 REST、OpenAPI 3.1 和 MCP 接口。下一步是供应商入驻与商品上架。设计见 `docs/06-核心设计.md`，路线见 `docs/05-路线图与待确认.md`。
 
 ## 许可证
 

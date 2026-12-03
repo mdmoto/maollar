@@ -1,70 +1,43 @@
 {
-  "id": "b7f382b4-7323-483a-90ab-655ea5a24586",
+  "id": "f1135a2a-4f15-4684-a063-567c81727322",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.attribute_definitions": {
-      "name": "attribute_definitions",
+    "public.event_private": {
+      "name": "event_private",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "category_id": {
-          "name": "category_id",
-          "type": "uuid",
-          "primaryKey": false,
           "notNull": true
         },
-        "key": {
-          "name": "key",
+        "salt": {
+          "name": "salt",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "value_type": {
-          "name": "value_type",
-          "type": "text",
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "unit": {
-          "name": "unit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "required": {
-          "name": "required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "evidence_required": {
-          "name": "evidence_required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "attribute_definitions_category_id_categories_id_fk": {
-          "name": "attribute_definitions_category_id_categories_id_fk",
-          "tableFrom": "attribute_definitions",
-          "tableTo": "categories",
+        "event_private_seq_events_seq_fk": {
+          "name": "event_private_seq_events_seq_fk",
+          "tableFrom": "event_private",
+          "tableTo": "events",
           "columnsFrom": [
-            "category_id"
+            "seq"
           ],
           "columnsTo": [
-            "id"
+            "seq"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -76,558 +49,85 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.categories": {
-      "name": "categories",
+    "public.events": {
+      "name": "events",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "slug": {
-          "name": "slug",
+        "stream_type": {
+          "name": "stream_type",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "categories_parent_id_categories_id_fk": {
-          "name": "categories_parent_id_categories_id_fk",
-          "tableFrom": "categories",
-          "tableTo": "categories",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "categories_slug_unique": {
-          "name": "categories_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.evidence_files": {
-      "name": "evidence_files",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
+        "stream_id": {
+          "name": "stream_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "r2_key": {
-          "name": "r2_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sha256": {
-          "name": "sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "evidence_files_supplier_id_suppliers_id_fk": {
-          "name": "evidence_files_supplier_id_suppliers_id_fk",
-          "tableFrom": "evidence_files",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.fact_values": {
-      "name": "fact_values",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sku_id": {
-          "name": "sku_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attribute_key": {
-          "name": "attribute_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provenance": {
-          "name": "provenance",
-          "type": "fact_provenance",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confidence": {
-          "name": "confidence",
-          "type": "numeric(4, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "evidence_id": {
-          "name": "evidence_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
+        "stream_version": {
+          "name": "stream_version",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "fact_values_sku_id_skus_id_fk": {
-          "name": "fact_values_sku_id_skus_id_fk",
-          "tableFrom": "fact_values",
-          "tableTo": "skus",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fact_values_evidence_id_evidence_files_id_fk": {
-          "name": "fact_values_evidence_id_evidence_files_id_fk",
-          "tableFrom": "fact_values",
-          "tableTo": "evidence_files",
-          "columnsFrom": [
-            "evidence_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.products": {
-      "name": "products",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
+        "type": {
+          "name": "type",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "category_id": {
-          "name": "category_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "product_status",
-          "typeSchema": "public",
+        "schema_version": {
+          "name": "schema_version",
+          "type": "smallint",
           "primaryKey": false,
           "notNull": true,
-          "default": "'draft'"
+          "default": 1
         },
-        "title": {
-          "name": "title",
+        "public": {
+          "name": "public",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "products_supplier_id_suppliers_id_fk": {
-          "name": "products_supplier_id_suppliers_id_fk",
-          "tableFrom": "products",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "products_category_id_categories_id_fk": {
-          "name": "products_category_id_categories_id_fk",
-          "tableFrom": "products",
-          "tableTo": "categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.skus": {
-      "name": "skus",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "supplier_sku": {
-          "name": "supplier_sku",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "skus_product_id_products_id_fk": {
-          "name": "skus_product_id_products_id_fk",
-          "tableFrom": "skus",
-          "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.after_sale_cases": {
-      "name": "after_sale_cases",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sub_order_id": {
-          "name": "sub_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "after_sale_cases_sub_order_id_sub_orders_id_fk": {
-          "name": "after_sale_cases_sub_order_id_sub_orders_id_fk",
-          "tableFrom": "after_sale_cases",
-          "tableTo": "sub_orders",
-          "columnsFrom": [
-            "sub_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.after_sale_events": {
-      "name": "after_sale_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "after_sale_state",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor": {
-          "name": "actor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
+        "private_commitment": {
+          "name": "private_commitment",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "after_sale_events_case_id_after_sale_cases_id_fk": {
-          "name": "after_sale_events_case_id_after_sale_cases_id_fk",
-          "tableFrom": "after_sale_events",
-          "tableTo": "after_sale_cases",
-          "columnsFrom": [
-            "case_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.receipt_confirmations": {
-      "name": "receipt_confirmations",
-      "schema": "",
-      "columns": {
-        "sub_order_id": {
-          "name": "sub_order_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "method": {
-          "name": "method",
-          "type": "receipt_method",
-          "typeSchema": "public",
+        "actor": {
+          "name": "actor",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "receipt_confirmations_sub_order_id_sub_orders_id_fk": {
-          "name": "receipt_confirmations_sub_order_id_sub_orders_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "sub_orders",
-          "columnsFrom": [
-            "sub_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.shipment_events": {
-      "name": "shipment_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "shipment_id": {
-          "name": "shipment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
+        "causation_id": {
+          "name": "causation_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "location": {
-          "name": "location",
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_scope": {
+          "name": "idempotency_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -638,234 +138,273 @@
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
+        "recorded_at": {
+          "name": "recorded_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "leaf_hash": {
+          "name": "leaf_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
-      "indexes": {},
-      "foreignKeys": {
-        "shipment_events_shipment_id_shipments_id_fk": {
-          "name": "shipment_events_shipment_id_shipments_id_fk",
-          "tableFrom": "shipment_events",
-          "tableTo": "shipments",
-          "columnsFrom": [
-            "shipment_id"
+      "indexes": {
+        "events_stream_version": {
+          "name": "events_stream_version",
+          "columns": [
+            {
+              "expression": "stream_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "stream_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "stream_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
           ],
-          "columnsTo": [
-            "id"
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_idempotency": {
+          "name": "events_idempotency",
+          "columns": [
+            {
+              "expression": "idempotency_scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "idempotency_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_type": {
+          "name": "events_type",
+          "columns": [
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_order": {
+          "name": "events_order",
+          "columns": [
+            {
+              "expression": "(\"public\"->>'orderId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_one_capture_per_order": {
+          "name": "events_one_capture_per_order",
+          "columns": [
+            {
+              "expression": "(\"public\"->>'orderId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"events\".\"type\" = 'PaymentCaptured'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "events_stream_version_positive": {
+          "name": "events_stream_version_positive",
+          "value": "\"events\".\"stream_version\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.shipments": {
-      "name": "shipments",
+    "public.gmv_state": {
+      "name": "gmv_state",
       "schema": "",
       "columns": {
         "id": {
           "name": "id",
-          "type": "uuid",
+          "type": "smallint",
           "primaryKey": true,
           "notNull": true,
-          "default": "gen_random_uuid()"
+          "default": 1
         },
-        "sub_order_id": {
-          "name": "sub_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "carrier": {
-          "name": "carrier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tracking_number": {
-          "name": "tracking_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "shipped_at": {
-          "name": "shipped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "progress": {
+          "name": "progress",
+          "type": "numeric(38, 8)",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "shipments_sub_order_id_sub_orders_id_fk": {
-          "name": "shipments_sub_order_id_sub_orders_id_fk",
-          "tableFrom": "shipments",
-          "tableTo": "sub_orders",
-          "columnsFrom": [
-            "sub_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.accounts": {
-      "name": "accounts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
+          "default": "'0'"
+        },
+        "deficit": {
+          "name": "deficit",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
           "notNull": true,
-          "default": "gen_random_uuid()"
+          "default": "'0'"
         },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "account_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
-        },
-        "locale": {
-          "name": "locale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'en'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "accounts_email_unique": {
-          "name": "accounts_email_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "gmv_state_single_row": {
+          "name": "gmv_state_single_row",
+          "value": "\"gmv_state\".\"id\" = 1"
         }
       },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.agent_grants": {
-      "name": "agent_grants",
+    "public.ledger_accounts": {
+      "name": "ledger_accounts",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
+        "code": {
+          "name": "code",
+          "type": "text",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
           "notNull": true
         },
-        "label": {
-          "name": "label",
+        "asset": {
+          "name": "asset",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "scopes": {
-          "name": "scopes",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "per_order_limit_usd": {
-          "name": "per_order_limit_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "total_budget_usd": {
-          "name": "total_budget_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "no_negative": {
+          "name": "no_negative",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": false
+        },
+        "locked": {
+          "name": "locked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_seq": {
+          "name": "created_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ledger_accounts_asset_prefix": {
+          "name": "ledger_accounts_asset_prefix",
+          "value": "split_part(\"ledger_accounts\".\"code\", ':', 1) = \"ledger_accounts\".\"asset\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ledger_balances": {
+      "name": "ledger_balances",
+      "schema": "",
+      "columns": {
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "debits_pending": {
+          "name": "debits_pending",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "debits_posted": {
+          "name": "debits_posted",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "credits_pending": {
+          "name": "credits_pending",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "credits_posted": {
+          "name": "credits_posted",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "agent_grants_account_id_accounts_id_fk": {
-          "name": "agent_grants_account_id_accounts_id_fk",
-          "tableFrom": "agent_grants",
-          "tableTo": "accounts",
+        "ledger_balances_account_ledger_accounts_code_fk": {
+          "name": "ledger_balances_account_ledger_accounts_code_fk",
+          "tableFrom": "ledger_balances",
+          "tableTo": "ledger_accounts",
           "columnsFrom": [
-            "account_id"
+            "account"
           ],
           "columnsTo": [
-            "id"
+            "code"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -877,26 +416,235 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.anchors": {
-      "name": "anchors",
+    "public.ledger_transfers": {
+      "name": "ledger_transfers",
       "schema": "",
       "columns": {
-        "seq": {
-          "name": "seq",
-          "type": "bigserial",
+        "id": {
+          "name": "id",
+          "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "ledger_seq": {
-          "name": "ledger_seq",
+        "seq": {
+          "name": "seq",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
-        "maocoin_seq": {
-          "name": "maocoin_seq",
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pending_id": {
+          "name": "pending_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "debit": {
+          "name": "debit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credit": {
+          "name": "credit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asset": {
+          "name": "asset",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(38, 8)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ref": {
+          "name": "ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ledger_transfers_seq": {
+          "name": "ledger_transfers_seq",
+          "columns": [
+            {
+              "expression": "seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ledger_transfers_ref": {
+          "name": "ledger_transfers_ref",
+          "columns": [
+            {
+              "expression": "ref",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ledger_transfers_resolve_once": {
+          "name": "ledger_transfers_resolve_once",
+          "columns": [
+            {
+              "expression": "pending_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ledger_transfers\".\"kind\" in ('post', 'void')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ledger_transfers_issue_once": {
+          "name": "ledger_transfers_issue_once",
+          "columns": [
+            {
+              "expression": "ref",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ledger_transfers\".\"code\" = 'mao.issue'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ledger_transfers_seq_events_seq_fk": {
+          "name": "ledger_transfers_seq_events_seq_fk",
+          "tableFrom": "ledger_transfers",
+          "tableTo": "events",
+          "columnsFrom": [
+            "seq"
+          ],
+          "columnsTo": [
+            "seq"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ledger_transfers_debit_ledger_accounts_code_fk": {
+          "name": "ledger_transfers_debit_ledger_accounts_code_fk",
+          "tableFrom": "ledger_transfers",
+          "tableTo": "ledger_accounts",
+          "columnsFrom": [
+            "debit"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ledger_transfers_credit_ledger_accounts_code_fk": {
+          "name": "ledger_transfers_credit_ledger_accounts_code_fk",
+          "tableFrom": "ledger_transfers",
+          "tableTo": "ledger_accounts",
+          "columnsFrom": [
+            "credit"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ledger_transfers_amount_positive": {
+          "name": "ledger_transfers_amount_positive",
+          "value": "\"ledger_transfers\".\"amount\" > 0"
+        },
+        "ledger_transfers_distinct_accounts": {
+          "name": "ledger_transfers_distinct_accounts",
+          "value": "\"ledger_transfers\".\"debit\" <> \"ledger_transfers\".\"credit\""
+        },
+        "ledger_transfers_pending_ref": {
+          "name": "ledger_transfers_pending_ref",
+          "value": "(\"ledger_transfers\".\"kind\" in ('post', 'void')) = (\"ledger_transfers\".\"pending_id\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.log_state": {
+      "name": "log_state",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "next_seq": {
+          "name": "next_seq",
           "type": "bigint",
           "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "log_state_single_row": {
+          "name": "log_state_single_row",
+          "value": "\"log_state\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tree_heads": {
+      "name": "tree_heads",
+      "schema": "",
+      "columns": {
+        "tree_size": {
+          "name": "tree_size",
+          "type": "bigint",
+          "primaryKey": true,
           "notNull": true
         },
         "root_hash": {
@@ -905,1290 +653,27 @@
           "primaryKey": false,
           "notNull": true
         },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tx_signature": {
-          "name": "tx_signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.issuance_tiers": {
-      "name": "issuance_tiers",
-      "schema": "",
-      "columns": {
-        "tier_index": {
-          "name": "tier_index",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "threshold_usd": {
-          "name": "threshold_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_mao": {
-          "name": "amount_mao",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "triggered_by_ledger_seq": {
-          "name": "triggered_by_ledger_seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tx_signature": {
-          "name": "tx_signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "triggered_at": {
-          "name": "triggered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.ledger_entries": {
-      "name": "ledger_entries",
-      "schema": "",
-      "columns": {
-        "seq": {
-          "name": "seq",
-          "type": "bigserial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "entry_type": {
-          "name": "entry_type",
-          "type": "ledger_entry_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_type": {
-          "name": "ref_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_id": {
-          "name": "ref_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_usd": {
-          "name": "amount_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tier_index": {
-          "name": "tier_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "prev_hash": {
-          "name": "prev_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hash": {
-          "name": "hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "ledger_entries_hash_unique": {
-          "name": "ledger_entries_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.maocoin_entries": {
-      "name": "maocoin_entries",
-      "schema": "",
-      "columns": {
-        "seq": {
-          "name": "seq",
-          "type": "bigserial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "maocoin_entry_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(30, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_type": {
-          "name": "ref_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_id": {
-          "name": "ref_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prev_hash": {
-          "name": "prev_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hash": {
-          "name": "hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "maocoin_entries_account_id_accounts_id_fk": {
-          "name": "maocoin_entries_account_id_accounts_id_fk",
-          "tableFrom": "maocoin_entries",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "maocoin_entries_hash_unique": {
-          "name": "maocoin_entries_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.payment_events": {
-      "name": "payment_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_ref": {
-          "name": "provider_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "payment_event_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(20, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_usd": {
-          "name": "amount_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fx_rate": {
-          "name": "fx_rate",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fx_source": {
-          "name": "fx_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fee_usd": {
-          "name": "fee_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "occurred_at": {
-          "name": "occurred_at",
+        "signed_at": {
+          "name": "signed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "payment_events_provider_ref": {
-          "name": "payment_events_provider_ref",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "payment_events_single_capture": {
-          "name": "payment_events_single_capture",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"payment_events\".\"kind\" = 'capture'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "payment_events_order_id_orders_id_fk": {
-          "name": "payment_events_order_id_orders_id_fk",
-          "tableFrom": "payment_events",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.cost_records": {
-      "name": "cost_records",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sku_id": {
-          "name": "sku_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
+        "key_id": {
+          "name": "key_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "unit_cost": {
-          "name": "unit_cost",
-          "type": "numeric(20, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "cost_records_sku_id_skus_id_fk": {
-          "name": "cost_records_sku_id_skus_id_fk",
-          "tableFrom": "cost_records",
-          "tableTo": "skus",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "cost_records_recorded_by_accounts_id_fk": {
-          "name": "cost_records_recorded_by_accounts_id_fk",
-          "tableFrom": "cost_records",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.price_versions": {
-      "name": "price_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sku_id": {
-          "name": "sku_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cost_record_id": {
-          "name": "cost_record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cost_usd": {
-          "name": "cost_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fx_source": {
-          "name": "fx_source",
+        "signature": {
+          "name": "signature",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fees": {
-          "name": "fees",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fund_rate_bps": {
-          "name": "fund_rate_bps",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "operating_rate_bps": {
-          "name": "operating_rate_bps",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform_profit_usd": {
-          "name": "platform_profit_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "price_usd": {
-          "name": "price_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prev_hash": {
-          "name": "prev_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hash": {
-          "name": "hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "price_versions_sku_version": {
-          "name": "price_versions_sku_version",
-          "columns": [
-            {
-              "expression": "sku_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "price_versions_sku_id_skus_id_fk": {
-          "name": "price_versions_sku_id_skus_id_fk",
-          "tableFrom": "price_versions",
-          "tableTo": "skus",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "price_versions_cost_record_id_cost_records_id_fk": {
-          "name": "price_versions_cost_record_id_cost_records_id_fk",
-          "tableFrom": "price_versions",
-          "tableTo": "cost_records",
-          "columnsFrom": [
-            "cost_record_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "price_versions_hash_unique": {
-          "name": "price_versions_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "price_versions_zero_profit": {
-          "name": "price_versions_zero_profit",
-          "value": "\"price_versions\".\"platform_profit_usd\" = 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.settlement_batches": {
-      "name": "settlement_batches",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_start": {
-          "name": "period_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_end": {
-          "name": "period_end",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "total_usd": {
-          "name": "total_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payout_currency": {
-          "name": "payout_currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payout_amount": {
-          "name": "payout_amount",
-          "type": "numeric(20, 4)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fx_source": {
-          "name": "fx_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "settlement_batches_supplier_id_suppliers_id_fk": {
-          "name": "settlement_batches_supplier_id_suppliers_id_fk",
-          "tableFrom": "settlement_batches",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.settlement_events": {
-      "name": "settlement_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "batch_id": {
-          "name": "batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "settlement_state",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "proof_ref": {
-          "name": "proof_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "settlement_events_batch_id_settlement_batches_id_fk": {
-          "name": "settlement_events_batch_id_settlement_batches_id_fk",
-          "tableFrom": "settlement_events",
-          "tableTo": "settlement_batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.supplier_documents": {
-      "name": "supplier_documents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "r2_key": {
-          "name": "r2_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sha256": {
-          "name": "sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "supplier_documents_supplier_id_suppliers_id_fk": {
-          "name": "supplier_documents_supplier_id_suppliers_id_fk",
-          "tableFrom": "supplier_documents",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.supplier_members": {
-      "name": "supplier_members",
-      "schema": "",
-      "columns": {
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "supplier_member_role",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "supplier_members_supplier_id_suppliers_id_fk": {
-          "name": "supplier_members_supplier_id_suppliers_id_fk",
-          "tableFrom": "supplier_members",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "supplier_members_account_id_accounts_id_fk": {
-          "name": "supplier_members_account_id_accounts_id_fk",
-          "tableFrom": "supplier_members",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "supplier_members_supplier_id_account_id_pk": {
-          "name": "supplier_members_supplier_id_account_id_pk",
-          "columns": [
-            "supplier_id",
-            "account_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.suppliers": {
-      "name": "suppliers",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "legal_name": {
-          "name": "legal_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "country": {
-          "name": "country",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'CN'"
-        },
-        "status": {
-          "name": "status",
-          "type": "supplier_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'invited'"
-        },
-        "invited_by": {
-          "name": "invited_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payout_currency": {
-          "name": "payout_currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'CNY'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "suppliers_invited_by_accounts_id_fk": {
-          "name": "suppliers_invited_by_accounts_id_fk",
-          "tableFrom": "suppliers",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "invited_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.order_items": {
-      "name": "order_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sub_order_id": {
-          "name": "sub_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sku_id": {
-          "name": "sku_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "price_version_id": {
-          "name": "price_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit_price_usd": {
-          "name": "unit_price_usd",
-          "type": "numeric(20, 8)",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "order_items_sub_order_id_sub_orders_id_fk": {
-          "name": "order_items_sub_order_id_sub_orders_id_fk",
-          "tableFrom": "order_items",
-          "tableTo": "sub_orders",
-          "columnsFrom": [
-            "sub_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "order_items_sku_id_skus_id_fk": {
-          "name": "order_items_sku_id_skus_id_fk",
-          "tableFrom": "order_items",
-          "tableTo": "skus",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "order_items_price_version_id_price_versions_id_fk": {
-          "name": "order_items_price_version_id_price_versions_id_fk",
-          "tableFrom": "order_items",
-          "tableTo": "price_versions",
-          "columnsFrom": [
-            "price_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.orders": {
-      "name": "orders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "buyer_id": {
-          "name": "buyer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_grant_id": {
-          "name": "agent_grant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ship_to_country": {
-          "name": "ship_to_country",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "orders_buyer_id_accounts_id_fk": {
-          "name": "orders_buyer_id_accounts_id_fk",
-          "tableFrom": "orders",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "orders_agent_grant_id_agent_grants_id_fk": {
-          "name": "orders_agent_grant_id_agent_grants_id_fk",
-          "tableFrom": "orders",
-          "tableTo": "agent_grants",
-          "columnsFrom": [
-            "agent_grant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "orders_idempotency_key_unique": {
-          "name": "orders_idempotency_key_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sub_order_events": {
-      "name": "sub_order_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sub_order_id": {
-          "name": "sub_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "sub_order_state",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor": {
-          "name": "actor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sub_order_events_sub_order_id_sub_orders_id_fk": {
-          "name": "sub_order_events_sub_order_id_sub_orders_id_fk",
-          "tableFrom": "sub_order_events",
-          "tableTo": "sub_orders",
-          "columnsFrom": [
-            "sub_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sub_orders": {
-      "name": "sub_orders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sub_orders_order_id_orders_id_fk": {
-          "name": "sub_orders_order_id_orders_id_fk",
-          "tableFrom": "sub_orders",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "sub_orders_supplier_id_suppliers_id_fk": {
-          "name": "sub_orders_supplier_id_suppliers_id_fk",
-          "tableFrom": "sub_orders",
-          "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -2196,139 +681,7 @@
       "isRLSEnabled": false
     }
   },
-  "enums": {
-    "public.fact_provenance": {
-      "name": "fact_provenance",
-      "schema": "public",
-      "values": [
-        "supplier_declared",
-        "evidence_backed",
-        "ai_inferred"
-      ]
-    },
-    "public.product_status": {
-      "name": "product_status",
-      "schema": "public",
-      "values": [
-        "draft",
-        "in_review",
-        "listed",
-        "delisted",
-        "rejected"
-      ]
-    },
-    "public.after_sale_state": {
-      "name": "after_sale_state",
-      "schema": "public",
-      "values": [
-        "opened",
-        "supplier_accepted",
-        "platform_ruled",
-        "refunded",
-        "rejected",
-        "closed"
-      ]
-    },
-    "public.receipt_method": {
-      "name": "receipt_method",
-      "schema": "public",
-      "values": [
-        "buyer",
-        "auto"
-      ]
-    },
-    "public.account_kind": {
-      "name": "account_kind",
-      "schema": "public",
-      "values": [
-        "buyer",
-        "supplier_member",
-        "admin"
-      ]
-    },
-    "public.ledger_entry_type": {
-      "name": "ledger_entry_type",
-      "schema": "public",
-      "values": [
-        "eligible_gmv",
-        "gmv_deficit",
-        "fund_reserve",
-        "operating_budget",
-        "platform_profit",
-        "supplier_payable",
-        "supplier_payout",
-        "sponsor_subsidy"
-      ]
-    },
-    "public.maocoin_entry_kind": {
-      "name": "maocoin_entry_kind",
-      "schema": "public",
-      "values": [
-        "freeze",
-        "release",
-        "revoke_frozen",
-        "clawback",
-        "debt",
-        "debt_repay",
-        "exchange_lock",
-        "exchange_settle",
-        "exchange_unlock"
-      ]
-    },
-    "public.payment_event_kind": {
-      "name": "payment_event_kind",
-      "schema": "public",
-      "values": [
-        "capture",
-        "refund",
-        "chargeback",
-        "reversal"
-      ]
-    },
-    "public.settlement_state": {
-      "name": "settlement_state",
-      "schema": "public",
-      "values": [
-        "draft",
-        "supplier_confirmed",
-        "paid",
-        "disputed"
-      ]
-    },
-    "public.supplier_member_role": {
-      "name": "supplier_member_role",
-      "schema": "public",
-      "values": [
-        "owner",
-        "operator"
-      ]
-    },
-    "public.supplier_status": {
-      "name": "supplier_status",
-      "schema": "public",
-      "values": [
-        "invited",
-        "pending_review",
-        "approved",
-        "suspended",
-        "rejected"
-      ]
-    },
-    "public.sub_order_state": {
-      "name": "sub_order_state",
-      "schema": "public",
-      "values": [
-        "pending_payment",
-        "paid",
-        "shipped",
-        "delivered",
-        "received",
-        "cancelled",
-        "refunded",
-        "partially_refunded"
-      ]
-    }
-  },
+  "enums": {},
   "schemas": {},
   "sequences": {},
   "roles": {},

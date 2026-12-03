@@ -1,0 +1,104 @@
+import type { Actor, Db } from "@maollar/core";
+import { z } from "zod/v4";
+
+/**
+ * 协议层（docs/06 §6）：每个业务能力只定义一次，REST、OpenAPI、MCP 都由这份定义生成。
+ */
+export const API_VERSION = "2026-12-03";
+
+export type Audience = "public" | "buyer" | "agent" | "supplier" | "admin";
+
+export type OpContext = {
+  db(): Db;
+  actor: Actor | null;
+  idempotencyKey: string | null;
+  apiVersion: string;
+};
+
+export type Operation<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> = {
+  /** 稳定的操作名，如 log.head；REST 路径为 /v1/{id}，MCP 工具名相同 */
+  id: string;
+  kind: "query" | "command";
+  audience: readonly Audience[];
+  summary: { en: string; zh: string };
+  input: I;
+  output: O;
+  handler(input: z.output<I>, ctx: OpContext): Promise<z.input<O>>;
+};
+
+export const defineOperation = <I extends z.ZodType, O extends z.ZodType>(op: Operation<I, O>) => op;
+
+/** 稳定错误码，永不改名 */
+export type ApiErrorCode =
+  | "INVALID_INPUT"
+  | "NOT_FOUND"
+  | "UNAUTHENTICATED"
+  | "FORBIDDEN"
+  | "IDEMPOTENCY_KEY_REQUIRED"
+  | "UNSUPPORTED_VERSION"
+  | "INTERNAL";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly detail?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+const KERNEL_STATUS: Record<string, number> = {
+  CONCURRENCY_CONFLICT: 409,
+  IDEMPOTENCY_MISMATCH: 409,
+  ALREADY_CAPTURED: 409,
+  ALREADY_DELIVERED: 409,
+  PENDING_ALREADY_RESOLVED: 409,
+  NOT_CAPTURED: 422,
+  REFUND_EXCEEDS_CAPTURE: 422,
+  INSUFFICIENT_BALANCE: 422,
+  ACCOUNT_LOCKED: 422,
+  PENDING_NOT_FOUND: 404,
+  INVALID_EVENT: 400,
+  UNKNOWN_EVENT_TYPE: 400,
+  LEDGER_INVALID: 400,
+};
+
+export type ErrorBody = { error: { code: string; message: string; detail?: unknown } };
+
+export function toErrorBody(err: unknown): { status: number; body: ErrorBody } {
+  if (err instanceof ApiError) {
+    return { status: err.status, body: { error: { code: err.code, message: err.message, ...(err.detail ? { detail: err.detail } : {}) } } };
+  }
+  if (err instanceof z.ZodError) {
+    return { status: 400, body: { error: { code: "INVALID_INPUT", message: "input does not match the schema", detail: err.issues } } };
+  }
+  const k = err as { name?: string; code?: string; message?: string; detail?: unknown };
+  if (k?.name === "KernelError" && k.code) {
+    return { status: KERNEL_STATUS[k.code] ?? 400, body: { error: { code: k.code, message: k.message ?? k.code, ...(k.detail ? { detail: k.detail } : {}) } } };
+  }
+  console.error(err);
+  return { status: 500, body: { error: { code: "INTERNAL", message: "internal error" } } };
+}
+
+export const errorSchema = z.object({
+  error: z.object({ code: z.string(), message: z.string(), detail: z.unknown().optional() }),
+});
+
+/** 当前阶段尚未接入身份认证：非公开操作一律拒绝 */
+export function authorize(op: Operation, ctx: OpContext) {
+  if (op.audience.includes("public")) return;
+  if (!ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
+  if (!op.audience.includes(ctx.actor.kind as Audience)) throw new ApiError(403, "FORBIDDEN", "not allowed for this caller");
+}
+
+export async function invoke(op: Operation, rawInput: unknown, ctx: OpContext) {
+  authorize(op, ctx);
+  if (op.kind === "command" && !ctx.idempotencyKey) {
+    throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "commands require an Idempotency-Key");
+  }
+  const input = op.input.parse(rawInput ?? {});
+  const output = await op.handler(input, ctx);
+  return op.output.parse(output);
+}

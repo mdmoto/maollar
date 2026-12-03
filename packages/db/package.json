@@ -5,16 +5,20 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./migrations": "./src/node/migrations.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "generate": "drizzle-kit generate"
+    "generate": "drizzle-kit generate",
+    "migrate": "node --experimental-strip-types scripts/migrate.ts"
   },
   "dependencies": {
-    "drizzle-orm": "^0.44.0"
+    "drizzle-orm": "^0.44.0",
+    "postgres": "^3.4.10"
   },
   "devDependencies": {
+    "@types/node": "^22",
     "drizzle-kit": "^0.31.0"
   }
 }
