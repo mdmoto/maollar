@@ -141,7 +141,8 @@ export const authMe = defineOperation({
   id: "auth.me",
   kind: "query",
   audience: ["supplier", "partner", "admin", "buyer", "agent"],
-  scope: "catalog.write",
+  // 任何一种授权的 AI 都可以问"我是谁、替谁办事"
+  scope: ["catalog.write", "orders.fulfil", "orders.place", "wallet.pay"],
   summary: { en: "Who am I: the account, or the agent and its mandate.", zh: "当前身份：账号，或 AI 及其授权凭证。" },
   input: z.object({}),
   output: z.object({

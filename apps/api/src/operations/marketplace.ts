@@ -428,6 +428,8 @@ export const catalogSearch = defineOperation({
         title: z.string(),
         category: z.string(),
         supplierId: id,
+        supplierName: z.string(),
+        location: z.string().describe("City, province, country of the factory"),
         fromPriceUsd: z.string().nullable(),
         skuCount: z.number().int(),
         image: z.string().nullable(),

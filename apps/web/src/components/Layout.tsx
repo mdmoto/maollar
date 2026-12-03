@@ -46,18 +46,18 @@ export function Layout() {
       <header className="top">
         <div className="top-inner">
           <Link to="/" className="brand">
-            <img src="/mark.svg" alt="" />
-            Maollar
+            <img src="/logo-64.png" alt="" width="34" height="34" />
+            <span>maollar</span>
           </Link>
           <SearchBox />
           <nav className="tools" aria-label="Maollar">
-            <label className="visually-hidden" htmlFor="ship-to">
+            <label className="ship-label" htmlFor="ship-to">
               {t("nav.shipTo")}
             </label>
-            <select id="ship-to" value={market} onChange={(e) => setMarket(e.target.value as Market)} title={t("nav.shipTo")}>
+            <select id="ship-to" value={market} onChange={(e) => setMarket(e.target.value as Market)}>
               {MARKETS.map((m) => (
                 <option key={m} value={m}>
-                  {t("nav.shipTo")}: {t(`market.${m}`)}
+                  {t(`market.${m}`)}
                 </option>
               ))}
             </select>
@@ -73,6 +73,9 @@ export function Layout() {
             </select>
           </nav>
           <div className="account">
+            <Link to="/assistants" className="ai-link">
+              {t("nav.assistants")}
+            </Link>
             {me ? (
               <>
                 <Link to="/orders">{t("nav.orders")}</Link>

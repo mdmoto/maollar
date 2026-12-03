@@ -153,6 +153,19 @@ describe("AI agents with mandates (RFC 9421)", () => {
     expect((await signed(keys.privateKey, mandateId, "product.draft", input)).body.error.code).toBe("MANDATE_REVOKED");
   });
 
+  it("lets a buyer's AI see who it acts for, but not touch the catalogue", async () => {
+    await call("auth.requestCode", { email: "shopper@example.test", signup: true });
+    const code = /(\d{6})/.exec(outbox.at(-1)!.text)![1]!;
+    const buyer = (await call("auth.verifyCode", { email: "shopper@example.test", code, signup: true })).body;
+    const keys = await agentKeys();
+    const { mandateId } = (await call("mandate.issue", { agentName: "shopping bot", agentKey: keys.publicKey, scopes: ["orders.place"] }, { token: buyer.token })).body;
+    const me = await (await app.request(`${BASE}/v1/auth.me`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/auth.me` }, keys.privateKey, mandateId) })).json();
+    expect(me).toMatchObject({ kind: "agent", mandateId, onBehalfOf: buyer.account.accountId, scopes: ["orders.place"] });
+    const mine = await app.request(`${BASE}/v1/orders.listMine`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/orders.listMine` }, keys.privateKey, mandateId) });
+    expect(mine.status).toBe(200);
+    expect((await signed(keys.privateKey, mandateId, "product.draft", { supplierId: "sup_x", title: { zh: "x" }, category: "home", description: { zh: "x" } })).body.error.code).toBe("SCOPE_REQUIRED");
+  });
+
   it("only grants scopes the principal may give and only to human principals", async () => {
     const { supplierId, boss, partner } = await bootstrapSupplier();
     await call("supplier.join", { supplierId }, { token: boss });

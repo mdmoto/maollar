@@ -8,7 +8,13 @@ export function Shell() {
   return (
     <div className="shell">
       <nav className="rail" aria-label="主菜单">
-        <span className="brand">Maollar 商家</span>
+        <span className="brand">
+          <img src="/logo-64.png" alt="" width="30" height="30" />
+          <span>
+            喵樂商城
+            <small>商家</small>
+          </span>
+        </span>
         <NavLink to="/" end>
           商品
         </NavLink>

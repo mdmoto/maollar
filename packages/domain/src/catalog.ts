@@ -38,10 +38,11 @@ export async function searchProducts(
   }
   params.push(input.limit + 1);
   const { rows } = await db.query<Record<string, unknown>>(
-    `SELECT p.id, p.title, p.category, p.media, p.supplier_id,
+    `SELECT p.id, p.title, p.category, p.media, p.supplier_id, sp.company_name, sp.company_name_en, sp.province, sp.city,
             (SELECT min((s.price->>'priceUsd')::numeric) FROM skus_view s WHERE s.product_id = p.id) AS from_price,
             (SELECT count(*) FROM skus_view s WHERE s.product_id = p.id) AS sku_count
-       FROM products_view p WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT $${params.length}`,
+       FROM products_view p JOIN suppliers_view sp ON sp.id = p.supplier_id
+      WHERE ${where.join(" AND ")} ORDER BY p.id LIMIT $${params.length}`,
     params,
   );
   const page = rows.slice(0, input.limit);
@@ -54,6 +55,8 @@ export async function searchProducts(
         title: pick(parse(r.title), lang),
         category: String(r.category),
         supplierId: String(r.supplier_id),
+        supplierName: String(r.company_name_en ?? r.company_name),
+        location: `${r.city}, ${r.province}, CN`,
         fromPriceUsd: r.from_price === null ? null : Number(r.from_price).toFixed(2),
         skuCount: Number(r.sku_count),
         image: image ? `${opts.mediaBaseUrl}/${image.sha256}` : null,

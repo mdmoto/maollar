@@ -42,7 +42,8 @@ export function Login() {
   return (
     <div className="login">
       <form onSubmit={sent ? verify : requestCode} noValidate>
-        <h1>Maollar 商家</h1>
+        <img src="/logo-192.png" alt="" width="64" height="64" style={{ marginBottom: "1rem" }} />
+        <h1>喵樂商城 · 商家</h1>
         <p className="lead">拍照、说一句话，剩下的交给整理助手。卖到美国、泰国、沙特，平台不赚差价。</p>
         <div className="field">
           <label htmlFor="email">邀请邮件收到的邮箱</label>

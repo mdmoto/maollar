@@ -67,7 +67,7 @@ export const command = <T>(op: string, input?: Record<string, unknown>) => send<
 // ---------- 接口返回的形状 ----------
 
 export type Market = "US" | "TH" | "SA";
-export type CatalogItem = { productId: string; title: string; category: string; supplierId: string; fromPriceUsd: string | null; skuCount: number; image: string | null };
+export type CatalogItem = { productId: string; title: string; category: string; supplierId: string; supplierName: string; location: string; fromPriceUsd: string | null; skuCount: number; image: string | null };
 export type Price = {
   priceUsd: string;
   costUsd: string;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { API_BASE, ApiError, query, type Estimate, type Product } from "../api";
 import { useCart } from "../cart";
+import { Feed } from "../components/Feed";
 import { Receipt } from "../components/Receipt";
 import { SealIcon } from "../components/Seal";
 import { Stepper } from "../components/Stepper";
@@ -250,6 +251,9 @@ export function ProductPage() {
               {copied ? t("agent.copied") : t("agent.copy")}
             </button>
           </div>
+          <p className="small">
+            <Link to="/assistants">{t("ai.title")}</Link>
+          </p>
           <dl className="xs">
             <dt className="muted">{t("agent.mcp")}</dt>
             <dd dir="ltr">
@@ -264,6 +268,13 @@ export function ProductPage() {
           </dl>
         </aside>
       </div>
+
+      <section style={{ marginBlockStart: "3rem" }}>
+        <div className="section-head">
+          <h2>{t("product.more")}</h2>
+        </div>
+        <Feed category={p.category.split(".").slice(0, 2).join(".")} exclude={p.productId} limit={11} />
+      </section>
     </>
   );
 }

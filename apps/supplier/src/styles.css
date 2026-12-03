@@ -134,8 +134,18 @@ p {
     flex-direction: column;
     padding: 1.5rem 0;
   }
-  .rail .brand {
+  .rail .brand small {
     display: block;
+    font-size: var(--t-xs);
+    font-weight: 400;
+    color: var(--ink-soft);
+    letter-spacing: 0.2em;
+  }
+  .rail .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    line-height: 1.2;
     font-family: var(--font-doc);
     font-size: var(--t-l);
     font-weight: 700;

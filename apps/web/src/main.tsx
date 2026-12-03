@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { CartProvider } from "./cart";
 import { Layout } from "./components/Layout";
 import { I18nProvider } from "./i18n";
+import { Assistants } from "./pages/Assistants";
 import { Cart } from "./pages/Cart";
 import { Checkout } from "./pages/Checkout";
 import { Home } from "./pages/Home";
@@ -27,6 +28,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="cart" element={<Cart />} />
                 <Route path="signin" element={<SignIn />} />
                 <Route path="checkout" element={<Checkout />} />
+                <Route path="assistants" element={<Assistants />} />
                 <Route path="orders" element={<Orders />} />
                 <Route path="orders/:orderId" element={<OrderPage />} />
                 <Route path="*" element={<Home />} />
