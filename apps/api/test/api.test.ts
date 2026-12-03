@@ -35,7 +35,7 @@ const app = () =>
     version: "test",
     operations: [...OPERATIONS, echo, secret],
     db: () => db,
-    services: () => testServices(),
+    services: ((s) => () => s)(testServices()),
     authenticate: async () => null,
   });
 const get = async (path: string) => {

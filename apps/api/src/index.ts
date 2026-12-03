@@ -2,6 +2,7 @@ import { fromPostgresJs } from "@maollar/core";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
+import { r2Store } from "./files/store.js";
 import { OPERATIONS } from "./operations/index.js";
 
 type Env = {
@@ -15,6 +16,10 @@ type Env = {
   /** 验证码哈希密钥，用 wrangler secret 设置 */
   AUTH_PEPPER?: string;
   DB?: { connectionString: string };
+  /** 平台素材识别 AI 的 Ed25519 公钥（base64url）；私钥不需要（平台内部调用） */
+  INTAKE_AGENT_PUBLIC_KEY?: string;
+  /** R2 私有桶 */
+  FILES?: Parameters<typeof r2Store>[0];
 };
 
 /** Cloudflare Workers 入口：数据库经 Hyperdrive 连接 Neon（wrangler.toml 中启用 DB 绑定） */
@@ -30,6 +35,12 @@ export default createApp({
       fx: async () => null,
       // 邮件服务待定（docs/05）；未配置前验证码登录返回 MAILER_UNAVAILABLE
       mailer: unconfiguredMailer,
+      // 大模型待实测后选定（docs/05）；选定后在这里接入 ListingExtractor 实现
+      intake: { agentName: "Maollar intake AI", agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null, extractor: null },
+      files: (() => {
+        if (!e.FILES) throw new Error("FILES binding (R2) is not configured");
+        return r2Store(e.FILES);
+      })(),
       auth: {
         rpId: e.RP_ID ?? "maollar.com",
         rpName: "Maollar",

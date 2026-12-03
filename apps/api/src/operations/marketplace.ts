@@ -8,6 +8,8 @@ import {
   type CommandOptions,
 } from "@maollar/domain";
 import { z } from "zod/v4";
+import { sha256Hex } from "@maollar/shared";
+import { ownedFile } from "../files/service.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -101,7 +103,8 @@ export const supplierUpdateProfile = defineOperation({
   handler: (input, ctx) => once(ctx, (o) => suppliers().updateProfile(ctx.db(), actorOf(ctx), input, o)),
 });
 
-const fileFields = { sha256, mime: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/), bytes: z.number().int().min(1), storageKey: z.string().min(1).max(300).describe("Key of the uploaded file in private storage") };
+/** 文件先上传（PUT /v1/files/{sha256} 或 files.uploadBase64），这里只需引用哈希 */
+const fileRef = { sha256: sha256.describe("SHA-256 of a file already uploaded by this supplier") };
 
 export const supplierAddDocument = defineOperation({
   id: "supplier.addDocument",
@@ -112,10 +115,13 @@ export const supplierAddDocument = defineOperation({
   input: z.object({
     supplierId: id,
     docType: z.enum(["business_license", "export_license", "brand_authorization", "quality_certificate", "factory_photo", "other"]),
-    ...fileFields,
+    ...fileRef,
   }),
   output: z.object({ documentId: id, ...seqOut }),
-  handler: (input, ctx) => once(ctx, (o) => suppliers().addDocument(ctx.db(), actorOf(ctx), input, o)),
+  async handler(input, ctx) {
+    const f = await ownedFile(ctx, input.sha256);
+    return once(ctx, (o) => suppliers().addDocument(ctx.db(), actorOf(ctx), { ...input, mime: f.mime, bytes: f.bytes, storageKey: f.storageKey }, o));
+  },
 });
 
 const attestationOut = z.object({ content: z.unknown(), contentHash: sha256, missing: z.array(z.string()), status: z.string().optional() });
@@ -200,13 +206,25 @@ export const productAddSource = defineOperation({
   input: z.object({
     productId: id,
     kind: z.enum(["file", "url", "text"]),
-    sha256,
-    storageKey: z.string().max(300).optional(),
-    url: z.url().optional(),
-    text: z.string().max(20000).optional(),
+    sha256: sha256.optional().describe("For kind=file: an uploaded file"),
+    url: z.url().optional().describe("For kind=url"),
+    text: z.string().max(20000).optional().describe("For kind=text: the supplier's own words"),
   }),
   output: z.object({ sourceId: id, ...seqOut }),
-  handler: (input, ctx) => once(ctx, (o) => products(ctx).addSource(ctx.db(), actorOf(ctx), input, o)),
+  async handler(input, ctx) {
+    let ref: { sha256: string; storageKey?: string; url?: string; text?: string };
+    if (input.kind === "file") {
+      if (!input.sha256) throw new ApiError(400, "INVALID_INPUT", "sha256 is required for kind=file");
+      ref = { sha256: input.sha256, storageKey: (await ownedFile(ctx, input.sha256)).storageKey };
+    } else if (input.kind === "url") {
+      if (!input.url) throw new ApiError(400, "INVALID_INPUT", "url is required for kind=url");
+      ref = { sha256: await sha256Hex(input.url), url: input.url };
+    } else {
+      if (!input.text) throw new ApiError(400, "INVALID_INPUT", "text is required for kind=text");
+      ref = { sha256: await sha256Hex(input.text), text: input.text };
+    }
+    return once(ctx, (o) => products(ctx).addSource(ctx.db(), actorOf(ctx), { productId: input.productId, kind: input.kind, ...ref }, o));
+  },
 });
 
 export const productAddMedia = defineOperation({
@@ -221,12 +239,16 @@ export const productAddMedia = defineOperation({
   input: z.object({
     productId: id,
     role: z.enum(["image", "video"]),
-    ...fileFields,
+    ...fileRef,
     derivedFrom: sha256.optional(),
     edit: z.string().max(200).optional().describe("What was changed, e.g. 'background removed'"),
   }),
   output: z.object({ mediaId: id, ...seqOut }),
-  handler: (input, ctx) => once(ctx, (o) => products(ctx).addMedia(ctx.db(), actorOf(ctx), input, o)),
+  async handler(input, ctx) {
+    const f = await ownedFile(ctx, input.sha256);
+    if (!f.mime.startsWith(`${input.role}/`)) throw new ApiError(422, "INVALID_INPUT", `file is ${f.mime}, not an ${input.role}`);
+    return once(ctx, (o) => products(ctx).addMedia(ctx.db(), actorOf(ctx), { ...input, mime: f.mime, bytes: f.bytes, storageKey: f.storageKey }, o));
+  },
 });
 
 export const productRemoveMedia = defineOperation({
@@ -310,10 +332,13 @@ export const productAttachEvidence = defineOperation({
     skuId: id,
     kind: z.enum(["test_report", "certificate", "factory_video", "invoice", "sample_photo", "other"]),
     factKeys: z.array(z.string()).max(50).describe("Facts this evidence supports"),
-    ...fileFields,
+    ...fileRef,
   }),
   output: z.object({ evidenceId: id, ...seqOut }),
-  handler: (input, ctx) => once(ctx, (o) => products(ctx).attachEvidence(ctx.db(), actorOf(ctx), input, o)),
+  async handler(input, ctx) {
+    const f = await ownedFile(ctx, input.sha256);
+    return once(ctx, (o) => products(ctx).attachEvidence(ctx.db(), actorOf(ctx), { ...input, mime: f.mime, bytes: f.bytes, storageKey: f.storageKey }, o));
+  },
 });
 
 export const productAttestationPreview = defineOperation({

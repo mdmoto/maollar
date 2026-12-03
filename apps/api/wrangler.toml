@@ -10,6 +10,7 @@ RP_ID = "maollar.com"
 ORIGINS = "https://maollar.com,https://supplier.maollar.com"
 MEDIA_BASE_URL = "https://media.maollar.com"
 # 密钥用 `wrangler secret put` 设置：AUTH_PEPPER、ADMINS（"adam=邮箱"）
+# INTAKE_AGENT_PUBLIC_KEY = "<平台素材识别 AI 的 Ed25519 公钥，base64url>"
 
 # 以下绑定在对应阶段启用；密钥用 `wrangler secret put`，不写在这里。
 # [[hyperdrive]]
@@ -18,7 +19,7 @@ MEDIA_BASE_URL = "https://media.maollar.com"
 #
 # [[r2_buckets]]
 # binding = "FILES"
-# bucket_name = "maollar-files"
+# bucket_name = "maollar-files"   # 私有桶，不开公开访问；公开图片经 /media/{sha256} 校验后提供
 #
 # [[queues.producers]]
 # binding = "JOBS"

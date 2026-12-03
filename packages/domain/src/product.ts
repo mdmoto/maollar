@@ -80,6 +80,15 @@ export function requiredFactsFor(category: string): string[] {
   return [...new Set([...REQUIRED_FACTS, ...extra])];
 }
 
+/** 事实键与单位的校验（模型输出和事件共用） */
+export function checkFact(f: { key: string; unit?: string | undefined }, ctx: z.RefinementCtx) {
+  const spec = FACT_KEYS[f.key];
+  if (!spec && !f.key.startsWith("x:")) ctx.addIssue({ code: "custom", message: `unknown fact key ${f.key}; use x:* for custom facts` });
+  if (spec?.units && (!f.unit || !spec.units.includes(f.unit))) {
+    ctx.addIssue({ code: "custom", message: `${f.key} needs a unit in ${spec.units.join(", ")}` });
+  }
+}
+
 export const fact = z
   .object({
     key: z.string().regex(/^(schema|gs1|x):[A-Za-z][A-Za-z0-9]*$/),
@@ -90,13 +99,7 @@ export const fact = z
     confidence: z.number().int().min(0).max(100).optional(),
   })
   .strict()
-  .superRefine((f, ctx) => {
-    const spec = FACT_KEYS[f.key];
-    if (!spec && !f.key.startsWith("x:")) ctx.addIssue({ code: "custom", message: `unknown fact key ${f.key}; use x:* for custom facts` });
-    if (spec?.units && (!f.unit || !spec.units.includes(f.unit))) {
-      ctx.addIssue({ code: "custom", message: `${f.key} needs a unit in ${spec.units.join(", ")}` });
-    }
-  });
+  .superRefine(checkFact);
 export type Fact = z.infer<typeof fact>;
 
 const details = {

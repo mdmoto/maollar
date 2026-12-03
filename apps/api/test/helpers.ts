@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import type { Mailer } from "../src/auth/config.js";
+import { memoryStore } from "../src/files/store.js";
 import type { Services } from "../src/protocol/registry.js";
 
 export async function testDb() {
@@ -12,12 +13,14 @@ export async function testDb() {
 
 export type Outbox = { to: string; subject: string; text: string }[];
 
-export function testServices(outbox: Outbox = []): Services {
+export function testServices(outbox: Outbox = [], intake: Services["intake"] = { agentName: "test intake", agentKey: null, extractor: null }): Services {
   const mailer: Mailer = { send: async (m) => void outbox.push(m) };
   return {
     mediaBaseUrl: "https://media.test",
     fx: async (c) => (c === "CNY" ? { usdRate: "0.13812345", source: "test", at: "2026-12-03T00:00:00.000Z" } : null),
     mailer,
+    files: memoryStore(),
+    intake,
     auth: {
       rpId: "localhost",
       rpName: "Maollar test",

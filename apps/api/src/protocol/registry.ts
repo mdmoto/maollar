@@ -1,5 +1,7 @@
 import type { Actor, Db } from "@maollar/core";
 import type { AuthConfig, Mailer } from "../auth/config.js";
+import type { FileStore } from "../files/store.js";
+import type { ListingExtractor } from "@maollar/domain";
 import { z } from "zod/v4";
 
 /**
@@ -14,6 +16,9 @@ export type Services = {
   mediaBaseUrl: string;
   auth: AuthConfig;
   mailer: Mailer;
+  files: FileStore;
+  /** 平台素材识别 AI：模型未选定前 extractor 为 null */
+  intake: { agentName: string; agentKey: string | null; extractor: ListingExtractor | null };
   fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
 };
 

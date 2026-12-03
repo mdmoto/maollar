@@ -4,6 +4,7 @@ import { loadMigrationStatements } from "@maollar/db/migrations";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { OPERATIONS } from "../src/operations/index.js";
+import { sha256Hex } from "@maollar/shared";
 import { testServices } from "./helpers.js";
 
 /**
@@ -15,7 +16,7 @@ const app = createApp({
   version: "test",
   operations: OPERATIONS,
   db: () => db,
-  services: () => testServices(),
+  services: ((s) => () => s)(testServices()),
   // 这里用请求头直接指定身份，专注测试业务流程；真实认证见 auth.test.ts
   authenticate: async (req) => {
     const h = req.headers.get("x-test-actor");
@@ -25,8 +26,22 @@ const app = createApp({
   },
 });
 
-const h = (c: string) => c.repeat(64).slice(0, 64);
 let n = 0;
+const fileBytes = (label: string) => new TextEncoder().encode(`fake file content: ${label}`);
+const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+
+/** 商家用 PUT 直接上传原始字节 */
+async function put(actor: Actor, label: string, mime: string) {
+  const data = fileBytes(label);
+  const sha = await sha256Hex(data);
+  const res = await app.request(`/v1/files/${sha}`, {
+    method: "PUT",
+    headers: { "content-type": mime, "content-length": String(data.length), "x-test-actor": JSON.stringify(actor) },
+    body: data,
+  });
+  expect(res.status).toBe(200);
+  return sha;
+}
 
 async function rest(actor: Actor | null, op: string, input: Record<string, unknown>, method: "GET" | "POST" = "POST") {
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -65,8 +80,9 @@ describe("AI-native onboarding and listing over REST and MCP", () => {
     const bot: Actor = { kind: "agent", id: "maollar-intake", onBehalfOf: `supplier:${supplierId}`, mandateId: "mdt_1" };
     expect((await rest(boss, "supplier.join", { supplierId })).status).toBe(200);
 
-    // AI：读营业执照，填资料
-    await tool(bot, "supplier.addDocument", { supplierId, docType: "business_license", sha256: h("a"), mime: "image/jpeg", bytes: 1000, storageKey: "k/a" });
+    // 商家拍营业执照；AI 通过 MCP 上传、识别、填资料
+    const licence = (await tool(bot, "files.uploadBase64", { mime: "image/jpeg", base64: b64(fileBytes("licence")) })).sha256;
+    await tool(bot, "supplier.addDocument", { supplierId, docType: "business_license", sha256: licence });
     await tool(bot, "supplier.updateProfile", { supplierId, companyName: "义乌示例日用品有限公司", province: "浙江", city: "义乌", categories: ["home.kitchen"] });
 
     // 人：确认一次
@@ -84,9 +100,11 @@ describe("AI-native onboarding and listing over REST and MCP", () => {
       category: "home.kitchen.drinkware",
       description: { zh: "双层真空保温。", en: "Double-wall vacuum insulated." },
     });
-    await tool(bot, "product.addSource", { productId, kind: "text", sha256: h("b"), text: "保温杯，304不锈钢，出厂价72.5元，起订100个" });
-    await rest(boss, "product.addMedia", { productId, role: "image", sha256: h("c"), mime: "image/jpeg", bytes: 3000, storageKey: "k/c" });
-    await tool(bot, "product.addMedia", { productId, role: "image", sha256: h("d"), mime: "image/webp", bytes: 900, storageKey: "k/d", derivedFrom: h("c"), edit: "white background" });
+    await tool(bot, "product.addSource", { productId, kind: "text", text: "保温杯，304不锈钢，出厂价72.5元，起订100个" });
+    const photo = await put(boss, "photo", "image/jpeg");
+    await rest(boss, "product.addMedia", { productId, role: "image", sha256: photo });
+    const edited = (await tool(bot, "files.uploadBase64", { mime: "image/webp", base64: b64(fileBytes("edited")) })).sha256;
+    await tool(bot, "product.addMedia", { productId, role: "image", sha256: edited, derivedFrom: photo, edit: "white background" });
     const { skuId } = await tool(bot, "product.declareSku", {
       productId,
       attributes: { color: "silver" },
@@ -112,6 +130,33 @@ describe("AI-native onboarding and listing over REST and MCP", () => {
     expect(detail.title).toBe("قارورة فراغ من الفولاذ المقاوم للصدأ 500 مل");
     expect(detail.jsonLd.offers).toMatchObject({ price: "12.20", priceCurrency: "USD" });
     expect(detail.skus[0].price.platformProfitUsd).toBe("0.00000000");
+
+    // 公开媒体：上架商品的图片可以公开访问；营业执照永远不公开
+    const img = await app.request(`/media/${edited}`);
+    expect(img.status).toBe(200);
+    expect(img.headers.get("cache-control")).toContain("immutable");
+    expect(new TextDecoder().decode(await img.arrayBuffer())).toBe("fake file content: edited");
+    expect((await app.request(`/media/${licence}`)).status).toBe(404);
+    // 商家本人可以下载自己的私有文件，别人不行
+    const own = await app.request(`/v1/files/${licence}`, { headers: { "x-test-actor": JSON.stringify(boss) } });
+    expect(own.status).toBe(200);
+    const stranger = await app.request(`/v1/files/${licence}`, { headers: { "x-test-actor": JSON.stringify({ kind: "supplier", id: "sup_other" }) } });
+    expect(stranger.status).toBe(404);
+  });
+
+  it("verifies uploads and keeps files scoped to their owner", async () => {
+    const a: Actor = { kind: "supplier", id: "sup_a" };
+    const data = fileBytes("x");
+    const sha = await sha256Hex(data);
+    const upload = (headers: Record<string, string>, body: Uint8Array = data, hash = sha) =>
+      app.request(`/v1/files/${hash}`, { method: "PUT", headers: { "x-test-actor": JSON.stringify(a), ...headers }, body: body as BufferSource });
+    const wrongHash = await upload({ "content-type": "image/png", "content-length": String(data.length) }, data, "0".repeat(64));
+    expect(((await wrongHash.json()) as any).error.code).toBe("HASH_MISMATCH");
+    const exe = await upload({ "content-type": "application/x-msdownload", "content-length": String(data.length) });
+    expect(((await exe.json()) as any).error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+    const anon = await app.request(`/v1/files/${sha}`, { method: "PUT", headers: { "content-type": "image/png", "content-length": String(data.length) }, body: data as BufferSource });
+    expect(anon.status).toBe(401);
+    expect((await upload({ "content-type": "image/png", "content-length": String(data.length) })).status).toBe(200);
   });
 
   it("returns the original result when a command is retried with the same key", async () => {

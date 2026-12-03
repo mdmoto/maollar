@@ -1,9 +1,10 @@
 import type { Db } from "@maollar/core";
 import { authenticate as builtinAuthenticate } from "./auth/index.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { ownerOf, saveFile } from "./files/service.js";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
-import { toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
+import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
 import { mountRest } from "./protocol/rest.js";
 
 export const SOURCE_URL = "https://github.com/mdmoto/maollar";
@@ -55,6 +56,67 @@ export function createApp(deps: AppDeps) {
     await next();
   });
   const ctx = (c: { get(key: "ctx"): Omit<OpContext, "idempotencyKey" | "apiVersion"> }) => c.get("ctx");
+  const fail = (c: Context, err: unknown) => {
+    const { status, body } = toErrorBody(err);
+    return c.json(body, status as 400);
+  };
+
+  // 上传：PUT /v1/files/{sha256}，请求体为文件原始字节，Content-Type 和 Content-Length 必填
+  app.put("/v1/files/:sha256", async (c) => {
+    const x = c.get("ctx");
+    try {
+      const actor = x.actor;
+      if (!actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
+      if (!["supplier", "partner", "admin", "agent"].includes(actor.kind)) throw new ApiError(403, "FORBIDDEN", "not allowed to upload");
+      if (actor.kind === "agent" && !x.scopes?.includes("catalog.write")) throw new ApiError(403, "SCOPE_REQUIRED", "the mandate does not grant catalog.write");
+      const mime = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      const bytes = Number(c.req.header("content-length") ?? NaN);
+      const body = c.req.raw.body ?? new Uint8Array();
+      return c.json(await saveFile(x.db(), x.services.files, actor, c.req.param("sha256"), body, mime, bytes));
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  // 私有文件下载：仅文件归属的委托人和管理员
+  app.get("/v1/files/:sha256", async (c) => {
+    const x = c.get("ctx");
+    try {
+      const actor = x.actor;
+      if (!actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
+      const sha = c.req.param("sha256");
+      if (actor.kind !== "admin") {
+        const { rows } = await x.db().query("SELECT 1 FROM file_owners WHERE sha256 = $1 AND owner = $2", [sha, ownerOf(actor)]);
+        if (!rows.length) throw new ApiError(404, "NOT_FOUND", "file not found");
+      }
+      const f = await x.services.files.get(sha);
+      if (!f) throw new ApiError(404, "NOT_FOUND", "file not found");
+      return new Response(f.body, { headers: { "content-type": f.mime, "content-length": String(f.bytes), "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  // 公开媒体：只提供已上架商品的图片和视频；其他文件（证件、证据、素材）永远不公开
+  app.get("/media/:sha256", async (c) => {
+    const x = c.get("ctx");
+    const sha = c.req.param("sha256");
+    if (!/^[0-9a-f]{64}$/.test(sha)) return c.json({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
+    const { rows } = await x
+      .db()
+      .query("SELECT 1 FROM products_view WHERE status = 'approved' AND media @> jsonb_build_array(jsonb_build_object('sha256', $1::text)) LIMIT 1", [sha]);
+    const f = rows.length ? await x.services.files.get(sha) : null;
+    if (!f) return c.json({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
+    return new Response(f.body, {
+      headers: {
+        "content-type": f.mime,
+        "content-length": String(f.bytes),
+        "cache-control": "public, max-age=31536000, immutable",
+        etag: `"${sha}"`,
+        "x-content-type-options": "nosniff",
+      },
+    });
+  });
   mountRest(app, deps.operations, ctx as never);
 
   app.get("/v1/openapi.json", (c) => c.json(openApiDocument(deps.operations, new URL(c.req.url).origin, SOURCE_URL)));

@@ -190,7 +190,9 @@ export const logConsistencyProof = defineOperation({
   },
 });
 
+import { FILE_OPERATIONS } from "./files.js";
 import { IDENTITY_OPERATIONS } from "./identity.js";
+import { INTAKE_OPERATIONS } from "./intake.js";
 import { MARKETPLACE_OPERATIONS } from "./marketplace.js";
 
 export const OPERATIONS = [
@@ -201,5 +203,7 @@ export const OPERATIONS = [
   logInclusionProof,
   logConsistencyProof,
   ...IDENTITY_OPERATIONS,
+  ...FILE_OPERATIONS,
+  ...INTAKE_OPERATIONS,
   ...MARKETPLACE_OPERATIONS,
 ] as const;
