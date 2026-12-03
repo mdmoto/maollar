@@ -7,6 +7,7 @@ import { z } from "zod/v4";
 import { createApp } from "../src/app.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import { defineOperation } from "../src/protocol/registry.js";
+import { testServices } from "./helpers.js";
 
 let db: PGlite & Db;
 
@@ -34,7 +35,7 @@ const app = () =>
     version: "test",
     operations: [...OPERATIONS, echo, secret],
     db: () => db,
-    services: () => ({ mediaBaseUrl: "https://media.test", fx: async () => null }),
+    services: () => testServices(),
     authenticate: async () => null,
   });
 const get = async (path: string) => {

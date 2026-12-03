@@ -1,0 +1,30 @@
+import { PGlite } from "@electric-sql/pglite";
+import type { Db } from "@maollar/core";
+import { loadMigrationStatements } from "@maollar/db/migrations";
+import type { Mailer } from "../src/auth/config.js";
+import type { Services } from "../src/protocol/registry.js";
+
+export async function testDb() {
+  const pg = new PGlite();
+  for (const s of loadMigrationStatements()) await pg.exec(s);
+  return pg as PGlite & Db;
+}
+
+export type Outbox = { to: string; subject: string; text: string }[];
+
+export function testServices(outbox: Outbox = []): Services {
+  const mailer: Mailer = { send: async (m) => void outbox.push(m) };
+  return {
+    mediaBaseUrl: "https://media.test",
+    fx: async (c) => (c === "CNY" ? { usdRate: "0.13812345", source: "test", at: "2026-12-03T00:00:00.000Z" } : null),
+    mailer,
+    auth: {
+      rpId: "localhost",
+      rpName: "Maollar test",
+      origins: ["http://localhost:5173"],
+      admins: { "adam@maollar.test": "adam" },
+      pepper: "test-pepper",
+      sessionDays: 30,
+    },
+  };
+}

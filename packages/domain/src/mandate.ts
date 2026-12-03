@@ -1,0 +1,184 @@
+import type { Actor, Db, Projector } from "@maollar/core";
+import { sha256Hex } from "@maollar/shared";
+import { z } from "zod";
+import { DomainError, eventInput, id, loadStream, newId, type CommandOptions } from "./common.js";
+import type { DomainKernel } from "./kernel.js";
+
+/**
+ * AI 授权凭证（借鉴 AP2 的意图授权）：委托人（目前是商家本人）把有限的权限授予一个 AI 的公钥。
+ * AI 每次调用都用对应私钥签名请求（RFC 9421），平台据此识别"哪个 AI、替谁、凭哪张凭证"，
+ * 并把凭证编号写进它产生的每条事件。凭证本身公开记录在日志里，委托人可随时撤销。
+ */
+
+export const MANDATE_STREAM = "mandate";
+export const PARTNER_STREAM = "partner";
+
+/** 各类委托人可以授予的权限 */
+export const GRANTABLE_SCOPES: Record<string, readonly string[]> = {
+  supplier: ["catalog.write"],
+};
+
+const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);
+
+export const mandateEvents = {
+  MandateIssued: z
+    .object({
+      mandateId: id,
+      principal: z.string().regex(/^(supplier|buyer):[A-Za-z0-9_-]{1,64}$/),
+      agentId: id,
+      agentName: z.string().min(1).max(100),
+      agentKey: base64url.length(43),
+      scopes: z.array(z.string().regex(/^[a-z]+\.[a-z]+$/)).min(1).max(10),
+      expiresAt: z.string().datetime(),
+    })
+    .strict(),
+  MandateRevoked: z.object({ mandateId: id, reasonCode: z.string().regex(/^[A-Z_]{2,40}$/) }).strict(),
+  PartnerRegistered: z.object({ partnerId: id, name: z.string().min(1).max(200) }).strict(),
+};
+
+export function decodeBase64url(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+/** AI 的稳定编号：公钥哈希的前 20 位 */
+export async function agentIdFor(agentKey: string) {
+  return `agt_${(await sha256Hex(decodeBase64url(agentKey))).slice(0, 20)}`;
+}
+
+function principalOf(actor: Actor) {
+  if (actor.kind !== "supplier" && actor.kind !== "buyer") throw new DomainError("FORBIDDEN", "only suppliers and buyers issue mandates");
+  return { kind: actor.kind, principal: `${actor.kind}:${actor.id}` };
+}
+
+export type MandateRecord = {
+  mandateId: string;
+  principal: string;
+  agentId: string;
+  agentName: string;
+  agentKey: string;
+  scopes: string[];
+  expiresAt: string;
+  revokedAt: string | null;
+};
+
+export async function getMandate(db: Db, mandateId: string): Promise<MandateRecord | null> {
+  const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM mandates_view WHERE id = $1", [mandateId]);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    mandateId: String(r.id),
+    principal: String(r.principal),
+    agentId: String(r.agent_id),
+    agentName: String(r.agent_name),
+    agentKey: String(r.agent_key),
+    scopes: (typeof r.scopes === "string" ? JSON.parse(r.scopes) : r.scopes) as string[],
+    expiresAt: new Date(r.expires_at as string).toISOString(),
+    revokedAt: r.revoked_at ? new Date(r.revoked_at as string).toISOString() : null,
+  };
+}
+
+export function mandateCommands(kernel: DomainKernel) {
+  return {
+    /** 委托人本人签发（AI 不能给自己或别的 AI 签发凭证） */
+    async issue(
+      db: Db,
+      actor: Actor,
+      input: { agentName: string; agentKey: string; scopes: string[]; expiresInDays: number },
+      opts: CommandOptions = {},
+    ) {
+      const { kind, principal } = principalOf(actor);
+      const allowed = GRANTABLE_SCOPES[kind] ?? [];
+      const bad = input.scopes.filter((s) => !allowed.includes(s));
+      if (bad.length) throw new DomainError("FORBIDDEN", `scopes not grantable: ${bad.join(", ")}`, { allowed });
+      if (decodeBase64url(input.agentKey).length !== 32) throw new DomainError("INVALID_REFERENCE", "agentKey must be a raw 32-byte Ed25519 public key, base64url");
+      if (!Number.isInteger(input.expiresInDays) || input.expiresInDays < 1 || input.expiresInDays > 365) {
+        throw new DomainError("INVALID_REFERENCE", "expiresInDays must be 1–365");
+      }
+      const mandateId = newId("mdt");
+      const agentId = await agentIdFor(input.agentKey);
+      const expiresAt = new Date(Date.now() + input.expiresInDays * 86400_000).toISOString();
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, MANDATE_STREAM, mandateId, 0, "MandateIssued", {
+          mandateId,
+          principal,
+          agentId,
+          agentName: input.agentName,
+          agentKey: input.agentKey,
+          scopes: [...new Set(input.scopes)].sort(),
+          expiresAt,
+        }, opts),
+      );
+      return { mandateId, agentId, expiresAt, seq: r.event.seq };
+    },
+
+    async revoke(db: Db, actor: Actor, input: { mandateId: string }, opts: CommandOptions = {}) {
+      const { principal } = principalOf(actor);
+      const m = await getMandate(db, input.mandateId);
+      if (!m || m.principal !== principal) throw new DomainError("NOT_FOUND", "mandate not found");
+      if (m.revokedAt) throw new DomainError("INVALID_STATE", "mandate already revoked");
+      const events = await loadStream(db, MANDATE_STREAM, input.mandateId);
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, MANDATE_STREAM, input.mandateId, events.length, "MandateRevoked", { mandateId: input.mandateId, reasonCode: "REVOKED_BY_PRINCIPAL" }, opts),
+      );
+      return { seq: r.event.seq };
+    },
+
+    async list(db: Db, actor: Actor) {
+      const { principal } = principalOf(actor);
+      const { rows } = await db.query<{ id: string }>("SELECT id FROM mandates_view WHERE principal = $1 ORDER BY issued_seq DESC", [principal]);
+      return Promise.all(rows.map((r) => getMandate(db, r.id) as Promise<MandateRecord>));
+    },
+  };
+}
+
+export function partnerCommands(kernel: DomainKernel) {
+  return {
+    async register(db: Db, actor: Actor, input: { name: string; email: string }, opts: CommandOptions = {}) {
+      if (actor.kind !== "admin") throw new DomainError("FORBIDDEN", "admin only");
+      const partnerId = newId("ptn");
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, PARTNER_STREAM, partnerId, 0, "PartnerRegistered", { partnerId, name: input.name }, {
+          ...opts,
+          private: { email: z.string().email().parse(input.email).toLowerCase() },
+        }),
+      );
+      return { partnerId, seq: r.event.seq };
+    },
+  };
+}
+
+// ---------- 投影 ----------
+
+const upsertAccount = async (tx: Parameters<Projector>[0], kind: string, principalId: string, email: unknown, seq: number) => {
+  if (typeof email !== "string") return;
+  await tx.query(
+    `INSERT INTO accounts (id, email, kind, principal_id, updated_seq) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, updated_seq = EXCLUDED.updated_seq`,
+    [`${kind}:${principalId}`, email.toLowerCase(), kind, principalId, seq],
+  );
+};
+
+export const identityProjectors: Record<string, Projector> = {
+  /** 邀请邮件里的邮箱成为商家的登录账号；邮箱依法删除后账号随之消失 */
+  async SupplierInvited(tx, e, priv) {
+    await upsertAccount(tx, "supplier", String(e.public.supplierId), priv?.email, e.seq);
+  },
+  async PartnerRegistered(tx, e, priv) {
+    await upsertAccount(tx, "partner", String(e.public.partnerId), priv?.email, e.seq);
+  },
+  async MandateIssued(tx, e) {
+    const p = e.public as Record<string, unknown>;
+    await tx.query(
+      `INSERT INTO mandates_view (id, principal, agent_id, agent_name, agent_key, scopes, expires_at, issued_seq)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
+      [p.mandateId, p.principal, p.agentId, p.agentName, p.agentKey, JSON.stringify(p.scopes), p.expiresAt, e.seq],
+    );
+  },
+  async MandateRevoked(tx, e) {
+    await tx.query("UPDATE mandates_view SET revoked_at = $2 WHERE id = $1", [e.public.mandateId, e.occurredAt]);
+  },
+};

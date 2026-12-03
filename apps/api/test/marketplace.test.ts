@@ -4,6 +4,7 @@ import { loadMigrationStatements } from "@maollar/db/migrations";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { OPERATIONS } from "../src/operations/index.js";
+import { testServices } from "./helpers.js";
 
 /**
  * 端到端：商家只做两件事（丢素材、确认属实），其余全部由 AI 通过 MCP 工具完成。
@@ -14,13 +15,13 @@ const app = createApp({
   version: "test",
   operations: OPERATIONS,
   db: () => db,
-  services: () => ({
-    mediaBaseUrl: "https://media.test",
-    fx: async (c) => (c === "CNY" ? { usdRate: "0.13812345", source: "test", at: "2026-12-03T00:00:00.000Z" } : null),
-  }),
+  services: () => testServices(),
+  // 这里用请求头直接指定身份，专注测试业务流程；真实认证见 auth.test.ts
   authenticate: async (req) => {
     const h = req.headers.get("x-test-actor");
-    return h ? (JSON.parse(h) as Actor) : null;
+    if (!h) return null;
+    const actor = JSON.parse(h) as Actor;
+    return { actor, scopes: actor.kind === "agent" ? ["catalog.write"] : null, session: null };
   },
 });
 

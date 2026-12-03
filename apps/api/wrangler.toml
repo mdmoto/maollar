@@ -6,6 +6,10 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 APP_VERSION = "1.0.0"
 ENVIRONMENT = "development"
+RP_ID = "maollar.com"
+ORIGINS = "https://maollar.com,https://supplier.maollar.com"
+MEDIA_BASE_URL = "https://media.maollar.com"
+# 密钥用 `wrangler secret put` 设置：AUTH_PEPPER、ADMINS（"adam=邮箱"）
 
 # 以下绑定在对应阶段启用；密钥用 `wrangler secret put`，不写在这里。
 # [[hyperdrive]]

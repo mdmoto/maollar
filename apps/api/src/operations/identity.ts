@@ -1,0 +1,204 @@
+import { domainKernel, mandateCommands, partnerCommands } from "@maollar/domain";
+import { z } from "zod/v4";
+import {
+  passkeyLogin,
+  passkeyLoginOptions,
+  passkeyRegister,
+  passkeyRegistrationOptions,
+  requestCode,
+  revokeSession,
+  verifyCode,
+} from "../auth/human.js";
+import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
+
+/**
+ * 身份与授权：人用邮箱验证码或通行密钥登录（Authorization: Bearer <token>）；
+ * 人给自己的 AI 签发授权凭证，AI 用对应私钥签名请求（RFC 9421，keyid = mandateId）。
+ */
+
+const sessionOut = z.object({
+  token: z.string().describe("Send as Authorization: Bearer <token>"),
+  expiresAt: z.string(),
+  account: z.object({ accountId: z.string(), kind: z.string(), principalId: z.string() }),
+});
+
+function session(ctx: OpContext) {
+  if (!ctx.session || !ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "sign in first");
+  return { ...ctx.session, actor: ctx.actor };
+}
+
+export const authRequestCode = defineOperation({
+  id: "auth.requestCode",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: { en: "E-mail a six-digit sign-in code.", zh: "发送六位数登录验证码到邮箱。" },
+  input: z.object({ email: z.email().max(200) }),
+  output: z.object({ sent: z.literal(true) }),
+  handler: (input, ctx) => requestCode(ctx.db(), ctx.services.auth, ctx.services.mailer, input.email) as Promise<{ sent: true }>,
+});
+
+export const authVerifyCode = defineOperation({
+  id: "auth.verifyCode",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: {
+    en: "Exchange the e-mailed code for a session. If the e-mail has several accounts, pass accountId (the error lists them).",
+    zh: "用邮箱验证码换取会话。同一邮箱有多个身份时需指定 accountId（错误信息会列出）。",
+  },
+  input: z.object({ email: z.email(), code: z.string().regex(/^\d{6}$/), accountId: z.string().max(100).optional() }),
+  output: sessionOut,
+  handler: (input, ctx) => verifyCode(ctx.db(), ctx.services.auth, input),
+});
+
+export const authPasskeyRegisterOptions = defineOperation({
+  id: "auth.passkeyRegisterOptions",
+  kind: "command",
+  idempotency: "none",
+  audience: ["supplier", "partner", "admin", "buyer"],
+  summary: { en: "Options for navigator.credentials.create() to add a passkey.", zh: "注册通行密钥的参数。" },
+  input: z.object({}),
+  output: z.record(z.string(), z.unknown()),
+  handler: async (_input, ctx) => (await passkeyRegistrationOptions(ctx.db(), ctx.services.auth, session(ctx))) as never,
+});
+
+export const authPasskeyRegister = defineOperation({
+  id: "auth.passkeyRegister",
+  kind: "command",
+  idempotency: "none",
+  audience: ["supplier", "partner", "admin", "buyer"],
+  summary: { en: "Save the passkey created by the browser.", zh: "保存浏览器生成的通行密钥。" },
+  input: z.object({ response: z.record(z.string(), z.unknown()) }),
+  output: z.object({ credentialId: z.string() }),
+  handler: (input, ctx) => passkeyRegister(ctx.db(), ctx.services.auth, session(ctx), input.response as never),
+});
+
+export const authPasskeyLoginOptions = defineOperation({
+  id: "auth.passkeyLoginOptions",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: { en: "Options for navigator.credentials.get() to sign in with a passkey.", zh: "通行密钥登录的参数。" },
+  input: z.object({}),
+  output: z.record(z.string(), z.unknown()),
+  handler: async (_input, ctx) => (await passkeyLoginOptions(ctx.db(), ctx.services.auth)) as never,
+});
+
+export const authPasskeyLogin = defineOperation({
+  id: "auth.passkeyLogin",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: { en: "Sign in with a passkey.", zh: "用通行密钥登录。" },
+  input: z.object({ response: z.record(z.string(), z.unknown()), accountId: z.string().max(100).optional() }),
+  output: sessionOut,
+  handler: (input, ctx) => passkeyLogin(ctx.db(), ctx.services.auth, { response: input.response as never, accountId: input.accountId }),
+});
+
+export const authLogout = defineOperation({
+  id: "auth.logout",
+  kind: "command",
+  idempotency: "none",
+  audience: ["supplier", "partner", "admin", "buyer"],
+  summary: { en: "End this session.", zh: "退出登录。" },
+  input: z.object({}),
+  output: z.object({ ok: z.literal(true) }),
+  async handler(_input, ctx) {
+    await revokeSession(ctx.db(), session(ctx).tokenHash);
+    return { ok: true as const };
+  },
+});
+
+export const authMe = defineOperation({
+  id: "auth.me",
+  kind: "query",
+  audience: ["supplier", "partner", "admin", "buyer", "agent"],
+  scope: "catalog.write",
+  summary: { en: "Who am I: the account, or the agent and its mandate.", zh: "当前身份：账号，或 AI 及其授权凭证。" },
+  input: z.object({}),
+  output: z.object({
+    kind: z.string(),
+    id: z.string(),
+    mandateId: z.string().optional(),
+    onBehalfOf: z.string().optional(),
+    scopes: z.array(z.string()).nullable(),
+  }),
+  handler: async (_input, ctx) => ({ ...ctx.actor!, scopes: ctx.scopes }),
+});
+
+// ---------- 授权凭证 ----------
+
+const mandateOut = z.object({
+  mandateId: z.string(),
+  principal: z.string(),
+  agentId: z.string(),
+  agentName: z.string(),
+  agentKey: z.string(),
+  scopes: z.array(z.string()),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+});
+
+export const mandateIssue = defineOperation({
+  id: "mandate.issue",
+  kind: "command",
+  audience: ["supplier", "buyer"],
+  summary: {
+    en: "Grant an AI agent limited rights by its Ed25519 public key. The agent then signs each request (RFC 9421) with keyid = mandateId.",
+    zh: "按 AI 的 Ed25519 公钥授予有限权限。之后 AI 每次请求都用私钥签名（RFC 9421），keyid 为凭证编号。",
+  },
+  input: z.object({
+    agentName: z.string().min(1).max(100),
+    agentKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/).describe("Raw 32-byte Ed25519 public key, base64url"),
+    scopes: z.array(z.string()).min(1).max(10).describe("Supplier: catalog.write"),
+    expiresInDays: z.number().int().min(1).max(365).default(90),
+  }),
+  output: z.object({ mandateId: z.string(), agentId: z.string(), expiresAt: z.string(), seq: z.number().int() }),
+  handler: (input, ctx) => mandateCommands(domainKernel).issue(ctx.db(), ctx.actor!, input, { idempotencyKey: ctx.idempotencyKey }),
+});
+
+export const mandateRevoke = defineOperation({
+  id: "mandate.revoke",
+  kind: "command",
+  audience: ["supplier", "buyer"],
+  summary: { en: "Revoke a mandate immediately.", zh: "立即撤销授权凭证。" },
+  input: z.object({ mandateId: z.string() }),
+  output: z.object({ seq: z.number().int() }),
+  handler: (input, ctx) => mandateCommands(domainKernel).revoke(ctx.db(), ctx.actor!, input, { idempotencyKey: ctx.idempotencyKey }),
+});
+
+export const mandateList = defineOperation({
+  id: "mandate.list",
+  kind: "query",
+  audience: ["supplier", "buyer"],
+  summary: { en: "My mandates.", zh: "我签发的授权凭证。" },
+  input: z.object({}),
+  output: z.object({ items: z.array(mandateOut) }),
+  handler: async (_input, ctx) => ({ items: await mandateCommands(domainKernel).list(ctx.db(), ctx.actor!) }),
+});
+
+export const partnerRegister = defineOperation({
+  id: "partner.register",
+  kind: "command",
+  audience: ["admin"],
+  summary: { en: "Register a partner who can invite suppliers.", zh: "登记可以邀请供应商的合作伙伴。" },
+  input: z.object({ name: z.string().min(1).max(200), email: z.email() }),
+  output: z.object({ partnerId: z.string(), seq: z.number().int() }),
+  handler: (input, ctx) => partnerCommands(domainKernel).register(ctx.db(), ctx.actor!, input, { idempotencyKey: ctx.idempotencyKey }),
+});
+
+export const IDENTITY_OPERATIONS = [
+  authRequestCode,
+  authVerifyCode,
+  authPasskeyRegisterOptions,
+  authPasskeyRegister,
+  authPasskeyLoginOptions,
+  authPasskeyLogin,
+  authLogout,
+  authMe,
+  mandateIssue,
+  mandateRevoke,
+  mandateList,
+  partnerRegister,
+] as const;

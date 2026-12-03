@@ -1,0 +1,271 @@
+import type { Actor, Db } from "@maollar/core";
+import { sha256Hex, toBase64url } from "@maollar/shared";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from "@simplewebauthn/server";
+import { ApiError } from "../protocol/registry.js";
+import type { AuthConfig, Mailer } from "./config.js";
+
+/**
+ * 人的登录：邮箱验证码 → 会话；登录后可注册通行密钥，之后用通行密钥直接登录。
+ * 一个邮箱可能对应多个身份（例如既是商家又是管理员），登录时选择。
+ */
+
+const CODE_TTL_MS = 10 * 60_000;
+const CODE_MAX_ATTEMPTS = 5;
+const CODE_MIN_INTERVAL_MS = 60_000;
+const CODES_PER_HOUR = 5;
+const CHALLENGE_TTL_MS = 5 * 60_000;
+
+export type AccountChoice = { accountId: string; kind: string; principalId: string };
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const randomToken = () => toBase64url(crypto.getRandomValues(new Uint8Array(32)));
+
+function randomCode(): string {
+  // 拒绝采样，避免取模偏差
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0]! < 4_294_000_000) return String(buf[0]! % 1_000_000).padStart(6, "0");
+  }
+}
+
+function constantTimeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const codeHash = (cfg: AuthConfig, email: string, code: string) => sha256Hex(`${cfg.pepper}\n${email}\n${code}`);
+
+export async function accountsFor(db: Db, cfg: AuthConfig, emailRaw: string): Promise<AccountChoice[]> {
+  const email = normalizeEmail(emailRaw);
+  const { rows } = await db.query<{ id: string; kind: string; principal_id: string }>(
+    "SELECT id, kind, principal_id FROM accounts WHERE email = $1 ORDER BY id",
+    [email],
+  );
+  const out = rows.map((r) => ({ accountId: r.id, kind: r.kind, principalId: r.principal_id }));
+  const admin = cfg.admins[email];
+  if (admin) out.push({ accountId: `admin:${admin}`, kind: "admin", principalId: admin });
+  return out;
+}
+
+/** 发送验证码。不论邮箱是否有账号都返回同样结果，避免被用来探测账号 */
+export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, emailRaw: string, now = new Date()) {
+  const email = normalizeEmail(emailRaw);
+  const { rows } = await db.query<{ created_at: string }>(
+    "SELECT created_at FROM auth_codes WHERE email = $1 AND created_at > $2 ORDER BY created_at DESC",
+    [email, new Date(now.getTime() - 3600_000).toISOString()],
+  );
+  if (rows.length >= CODES_PER_HOUR || (rows[0] && now.getTime() - new Date(rows[0].created_at).getTime() < CODE_MIN_INTERVAL_MS)) {
+    throw new ApiError(429, "RATE_LIMITED", "please wait before requesting another code");
+  }
+  const accounts = await accountsFor(db, cfg, email);
+  if (accounts.length === 0) return { sent: true };
+  const code = randomCode();
+  await db.query("INSERT INTO auth_codes (id, email, code_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)", [
+    randomToken(),
+    email,
+    await codeHash(cfg, email, code),
+    new Date(now.getTime() + CODE_TTL_MS).toISOString(),
+    now.toISOString(),
+  ]);
+  await mailer.send({
+    to: email,
+    subject: `Maollar 登录验证码 / sign-in code: ${code}`,
+    text: `您的 Maollar 登录验证码是 ${code}，10 分钟内有效。\nYour Maollar sign-in code is ${code}. It expires in 10 minutes.\n\n如非本人操作，请忽略本邮件。If you did not request it, ignore this e-mail.`,
+  });
+  return { sent: true };
+}
+
+function choose(accounts: AccountChoice[], accountId: string | undefined) {
+  if (accounts.length === 0) throw new ApiError(401, "INVALID_CREDENTIALS", "invalid e-mail or code");
+  if (accountId) {
+    const a = accounts.find((x) => x.accountId === accountId);
+    if (!a) throw new ApiError(403, "FORBIDDEN", "account not available for this e-mail");
+    return a;
+  }
+  if (accounts.length > 1) throw new ApiError(409, "ACCOUNT_CHOICE_REQUIRED", "choose an account", { accounts });
+  return accounts[0]!;
+}
+
+export async function createSession(db: Db, cfg: AuthConfig, account: AccountChoice, method: string, now = new Date()) {
+  const token = randomToken();
+  const expiresAt = new Date(now.getTime() + cfg.sessionDays * 86400_000).toISOString();
+  await db.query("INSERT INTO sessions (token_hash, account_id, method, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)", [
+    await sha256Hex(token),
+    account.accountId,
+    method,
+    now.toISOString(),
+    expiresAt,
+  ]);
+  return { token, expiresAt, account };
+}
+
+export async function verifyCode(db: Db, cfg: AuthConfig, input: { email: string; code: string; accountId?: string | undefined }, now = new Date()) {
+  const email = normalizeEmail(input.email);
+  // 失败次数必须在事务提交后保留，所以错误在事务外抛出（事务内抛错会把计数一起回滚）
+  const result = await db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ id: string; code_hash: string; attempts: number }>(
+      `SELECT id, code_hash, attempts FROM auth_codes
+        WHERE email = $1 AND consumed_at IS NULL AND expires_at > $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+      [email, now.toISOString()],
+    );
+    const row = rows[0];
+    if (!row || row.attempts >= CODE_MAX_ATTEMPTS) return { ok: false as const };
+    if (!constantTimeEqual(row.code_hash, await codeHash(cfg, email, input.code.trim()))) {
+      await tx.query("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1", [row.id]);
+      return { ok: false as const };
+    }
+    const account = choose(await accountsFor(tx as Db, cfg, email), input.accountId);
+    await tx.query("UPDATE auth_codes SET consumed_at = $2 WHERE id = $1", [row.id, now.toISOString()]);
+    return { ok: true as const, session: await createSession(tx as Db, cfg, account, "email_code", now) };
+  });
+  if (!result.ok) throw new ApiError(401, "INVALID_CREDENTIALS", "invalid e-mail or code");
+  return result.session;
+}
+
+export type Session = { actor: Actor; email: string | null; accountId: string; tokenHash: string };
+
+export async function resolveSession(db: Db, cfg: AuthConfig, token: string, now = new Date()): Promise<Session> {
+  const tokenHash = await sha256Hex(token);
+  const { rows } = await db.query<{ account_id: string; expires_at: string; revoked_at: string | null }>(
+    "SELECT account_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1",
+    [tokenHash],
+  );
+  const s = rows[0];
+  if (!s || s.revoked_at || new Date(s.expires_at) <= now) throw new ApiError(401, "INVALID_SESSION", "session expired or revoked");
+  const [kind, principalId] = s.account_id.split(/:(.*)/s) as [string, string];
+  let email: string | null = null;
+  if (kind === "admin") {
+    email = Object.entries(cfg.admins).find(([, id]) => id === principalId)?.[0] ?? null;
+    if (!email) throw new ApiError(401, "INVALID_SESSION", "admin no longer configured");
+  } else {
+    const { rows: acc } = await db.query<{ email: string }>("SELECT email FROM accounts WHERE id = $1", [s.account_id]);
+    if (!acc[0]) throw new ApiError(401, "INVALID_SESSION", "account no longer exists");
+    email = acc[0].email;
+  }
+  return { actor: { kind: kind as Actor["kind"], id: principalId }, email, accountId: s.account_id, tokenHash };
+}
+
+export async function revokeSession(db: Db, tokenHash: string, now = new Date()) {
+  await db.query("UPDATE sessions SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL", [tokenHash, now.toISOString()]);
+}
+
+// ---------- 通行密钥（WebAuthn） ----------
+
+async function saveChallenge(db: Db, challenge: string, purpose: string, email: string | null, now: Date) {
+  await db.query("DELETE FROM webauthn_challenges WHERE expires_at < $1", [now.toISOString()]);
+  await db.query("INSERT INTO webauthn_challenges (challenge, purpose, email, expires_at) VALUES ($1, $2, $3, $4)", [
+    challenge,
+    purpose,
+    email,
+    new Date(now.getTime() + CHALLENGE_TTL_MS).toISOString(),
+  ]);
+}
+
+async function takeChallenge(db: Db, challenge: string, purpose: string, now: Date) {
+  const { rows } = await db.query<{ email: string | null; expires_at: string }>(
+    "DELETE FROM webauthn_challenges WHERE challenge = $1 AND purpose = $2 RETURNING email, expires_at",
+    [challenge, purpose],
+  );
+  const r = rows[0];
+  if (!r || new Date(r.expires_at) <= now) throw new ApiError(401, "INVALID_CHALLENGE", "challenge expired or unknown");
+  return r;
+}
+
+function challengeOf(clientDataJSON: string) {
+  const json = JSON.parse(atob(clientDataJSON.replace(/-/g, "+").replace(/_/g, "/"))) as { challenge?: string };
+  if (!json.challenge) throw new ApiError(400, "INVALID_INPUT", "clientDataJSON has no challenge");
+  return json.challenge;
+}
+
+export async function passkeyRegistrationOptions(db: Db, cfg: AuthConfig, session: Session, now = new Date()) {
+  if (!session.email) throw new ApiError(400, "INVALID_INPUT", "no e-mail for this account");
+  const { rows } = await db.query<{ credential_id: string }>("SELECT credential_id FROM passkeys WHERE email = $1", [session.email]);
+  const options = await generateRegistrationOptions({
+    rpName: cfg.rpName,
+    rpID: cfg.rpId,
+    userName: session.email,
+    userID: new TextEncoder().encode(await sha256Hex(session.email)).slice(0, 32),
+    attestationType: "none",
+    excludeCredentials: rows.map((r) => ({ id: r.credential_id })),
+    authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+  });
+  await saveChallenge(db, options.challenge, "register", session.email, now);
+  return options;
+}
+
+export async function passkeyRegister(db: Db, cfg: AuthConfig, session: Session, response: RegistrationResponseJSON, now = new Date()) {
+  const challenge = challengeOf(response.response.clientDataJSON);
+  const stored = await takeChallenge(db, challenge, "register", now);
+  if (stored.email !== session.email) throw new ApiError(401, "INVALID_CHALLENGE", "challenge belongs to another user");
+  const result = await verifyRegistrationResponse({
+    response,
+    expectedChallenge: challenge,
+    expectedOrigin: cfg.origins,
+    expectedRPID: cfg.rpId,
+    requireUserVerification: false,
+  }).catch((e: Error) => {
+    throw new ApiError(401, "INVALID_PASSKEY", e.message);
+  });
+  if (!result.verified || !result.registrationInfo) throw new ApiError(401, "INVALID_PASSKEY", "registration not verified");
+  const c = result.registrationInfo.credential;
+  await db.query("INSERT INTO passkeys (credential_id, email, public_key, counter, transports, created_at) VALUES ($1, $2, $3, $4, $5::jsonb, $6)", [
+    c.id,
+    session.email,
+    toBase64url(c.publicKey),
+    c.counter,
+    JSON.stringify(c.transports ?? []),
+    now.toISOString(),
+  ]);
+  return { credentialId: c.id };
+}
+
+export async function passkeyLoginOptions(db: Db, cfg: AuthConfig, now = new Date()) {
+  const options = await generateAuthenticationOptions({ rpID: cfg.rpId, userVerification: "preferred" });
+  await saveChallenge(db, options.challenge, "login", null, now);
+  return options;
+}
+
+export async function passkeyLogin(db: Db, cfg: AuthConfig, input: { response: AuthenticationResponseJSON; accountId?: string | undefined }, now = new Date()) {
+  const challenge = challengeOf(input.response.response.clientDataJSON);
+  await takeChallenge(db, challenge, "login", now);
+  const { rows } = await db.query<{ credential_id: string; email: string; public_key: string; counter: number | string; transports: unknown }>(
+    "SELECT * FROM passkeys WHERE credential_id = $1",
+    [input.response.id],
+  );
+  const pk = rows[0];
+  if (!pk) throw new ApiError(401, "INVALID_PASSKEY", "unknown passkey");
+  const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (ch) => ch.charCodeAt(0));
+  const result = await verifyAuthenticationResponse({
+    response: input.response,
+    expectedChallenge: challenge,
+    expectedOrigin: cfg.origins,
+    expectedRPID: cfg.rpId,
+    credential: {
+      id: pk.credential_id,
+      publicKey: fromB64url(pk.public_key),
+      counter: Number(pk.counter),
+      transports: (typeof pk.transports === "string" ? JSON.parse(pk.transports) : pk.transports) as never,
+    },
+    requireUserVerification: false,
+  }).catch((e: Error) => {
+    throw new ApiError(401, "INVALID_PASSKEY", e.message);
+  });
+  if (!result.verified) throw new ApiError(401, "INVALID_PASSKEY", "authentication not verified");
+  await db.query("UPDATE passkeys SET counter = $2, last_used_at = $3 WHERE credential_id = $1", [
+    pk.credential_id,
+    result.authenticationInfo.newCounter,
+    now.toISOString(),
+  ]);
+  const account = choose(await accountsFor(db, cfg, pk.email), input.accountId);
+  return createSession(db, cfg, account, "passkey", now);
+}

@@ -10,19 +10,20 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@maollar/shared": "workspace:*",
-    "hono": "^4.6.0",
     "@maollar/core": "workspace:*",
+    "@maollar/domain": "workspace:*",
+    "@maollar/shared": "workspace:*",
+    "@simplewebauthn/server": "^13.3.3",
+    "hono": "^4.6.0",
     "postgres": "^3.4.10",
-    "zod": "^3.25.0",
-    "@maollar/domain": "workspace:*"
+    "zod": "^3.25.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
-    "wrangler": "^4.0.0",
     "@electric-sql/pglite": "^0.6.1",
     "@maollar/db": "workspace:*",
+    "@types/node": "^22",
     "vitest": "^3.2.0",
-    "@types/node": "^22"
+    "wrangler": "^4.0.0"
   }
 }

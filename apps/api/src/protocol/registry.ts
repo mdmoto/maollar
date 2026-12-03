@@ -1,4 +1,5 @@
 import type { Actor, Db } from "@maollar/core";
+import type { AuthConfig, Mailer } from "../auth/config.js";
 import { z } from "zod/v4";
 
 /**
@@ -11,13 +12,26 @@ export type Audience = "public" | "buyer" | "agent" | "supplier" | "partner" | "
 /** 外部服务：汇率、媒体地址等，生产与测试分别注入 */
 export type Services = {
   mediaBaseUrl: string;
+  auth: AuthConfig;
+  mailer: Mailer;
   fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
+};
+
+/** 已认证的调用方：人（会话）或 AI（授权凭证签名） */
+export type Caller = {
+  actor: Actor;
+  /** AI 的授权范围；人为 null */
+  scopes: string[] | null;
+  /** 人的会话（令牌哈希、邮箱），用于登出、注册通行密钥 */
+  session: { tokenHash: string; email: string | null; accountId: string } | null;
 };
 
 export type OpContext = {
   db(): Db;
   services: Services;
   actor: Actor | null;
+  scopes: string[] | null;
+  session: Caller["session"];
   idempotencyKey: string | null;
   apiVersion: string;
 };
@@ -27,6 +41,10 @@ export type Operation<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.Z
   id: string;
   kind: "query" | "command";
   audience: readonly Audience[];
+  /** AI 调用时必须持有的授权范围（凭证里的 scopes） */
+  scope?: string;
+  /** 写操作默认必须带幂等键；登录类操作除外 */
+  idempotency?: "required" | "none";
   summary: { en: string; zh: string };
   input: I;
   output: O;
@@ -101,11 +119,14 @@ export function authorize(op: Operation, ctx: OpContext) {
   if (op.audience.includes("public")) return;
   if (!ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
   if (!op.audience.includes(ctx.actor.kind as Audience)) throw new ApiError(403, "FORBIDDEN", "not allowed for this caller");
+  if (ctx.actor.kind === "agent" && (!op.scope || !ctx.scopes?.includes(op.scope))) {
+    throw new ApiError(403, "SCOPE_REQUIRED", `the mandate does not grant ${op.scope ?? "this operation"}`);
+  }
 }
 
 export async function invoke(op: Operation, rawInput: unknown, ctx: OpContext) {
   authorize(op, ctx);
-  if (op.kind === "command" && !ctx.idempotencyKey) {
+  if (op.kind === "command" && op.idempotency !== "none" && !ctx.idempotencyKey) {
     throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "commands require an Idempotency-Key");
   }
   const input = op.input.parse(rawInput ?? {});

@@ -132,7 +132,7 @@ export function supplierCommands(kernel: DomainKernel) {
         db,
         eventInput(actor, SUPPLIER_STREAM, supplierId, 0, "SupplierInvited", { supplierId, invitedBy: actor.id }, {
           ...opts,
-          private: { email: z.string().email().max(200).parse(input.email) },
+          private: { email: z.string().email().max(200).parse(input.email).toLowerCase() },
         }),
       );
       return { supplierId, seq: r.event.seq };

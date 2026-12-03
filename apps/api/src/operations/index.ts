@@ -190,6 +190,7 @@ export const logConsistencyProof = defineOperation({
   },
 });
 
+import { IDENTITY_OPERATIONS } from "./identity.js";
 import { MARKETPLACE_OPERATIONS } from "./marketplace.js";
 
 export const OPERATIONS = [
@@ -199,5 +200,6 @@ export const OPERATIONS = [
   logEntries,
   logInclusionProof,
   logConsistencyProof,
+  ...IDENTITY_OPERATIONS,
   ...MARKETPLACE_OPERATIONS,
 ] as const;

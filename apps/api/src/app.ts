@@ -1,8 +1,9 @@
-import type { Actor, Db } from "@maollar/core";
+import type { Db } from "@maollar/core";
+import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { Hono } from "hono";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
-import type { OpContext, Operation, Services } from "./protocol/registry.js";
+import { toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
 import { mountRest } from "./protocol/rest.js";
 
 export const SOURCE_URL = "https://github.com/mdmoto/maollar";
@@ -13,11 +14,8 @@ export type AppDeps = {
   operations: readonly Operation[];
   version: string;
   services(env: unknown): Services;
-  /**
-   * 识别调用方。身份认证（商家邮箱验证码 + 通行密钥、AI 授权凭证签名）尚未接入，
-   * 生产环境目前返回 null，即只开放公开操作。
-   */
-  authenticate(req: Request, env: unknown): Promise<Actor | null>;
+  /** 识别调用方；默认使用内置认证（Bearer 会话 / RFC 9421 签名），测试可替换 */
+  authenticate?(req: Request, env: unknown, db: () => Db): Promise<Caller | null>;
 };
 
 /** 应用工厂：生产环境注入 Hyperdrive 连接，测试注入 PGlite */
@@ -35,10 +33,24 @@ export function createApp(deps: AppDeps) {
   // 每个请求只建一个数据库连接、只认证一次
   app.use("*", async (c, next) => {
     let db: Db | null = null;
+    const getDb = () => (db ??= deps.db(c.env));
+    const services = deps.services(c.env);
+    let caller: Caller | null;
+    try {
+      caller = deps.authenticate
+        ? await deps.authenticate(c.req.raw, c.env, getDb)
+        : await builtinAuthenticate(c.req.raw, getDb(), services);
+    } catch (err) {
+      // 带了凭据但无效：明确拒绝，而不是当作匿名
+      const { status, body } = toErrorBody(err);
+      return c.json(body, status as 401);
+    }
     c.set("ctx", {
-      db: () => (db ??= deps.db(c.env)),
-      services: deps.services(c.env),
-      actor: await deps.authenticate(c.req.raw, c.env),
+      db: getDb,
+      services,
+      actor: caller?.actor ?? null,
+      scopes: caller?.scopes ?? null,
+      session: caller?.session ?? null,
     });
     await next();
   });

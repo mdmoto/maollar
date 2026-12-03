@@ -80,6 +80,7 @@ export const supplierUpdateProfile = defineOperation({
   id: "supplier.updateProfile",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Write the supplier profile, typically extracted by AI from the business licence and the supplier's own words. Contact details stay private.",
     zh: "写入供应商资料，通常由 AI 从营业执照和商家的描述中提取。联系方式只存私密部分。",
@@ -106,6 +107,7 @@ export const supplierAddDocument = defineOperation({
   id: "supplier.addDocument",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: { en: "Attach a business document (licence, certificates, factory photos). Only its hash is public.", zh: "添加证件（营业执照、证书、工厂照片），公开日志只记哈希。" },
   input: z.object({
     supplierId: id,
@@ -122,6 +124,7 @@ export const supplierAttestationPreview = defineOperation({
   id: "supplier.attestationPreview",
   kind: "query",
   audience: ["supplier", "agent", "admin"],
+  scope: "catalog.write",
   summary: {
     en: "What the supplier is about to confirm, its content hash, and anything still missing.",
     zh: "商家将要确认的内容、内容哈希，以及还缺什么。",
@@ -164,6 +167,7 @@ export const productDraft = defineOperation({
   id: "product.draft",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Start a product from whatever the supplier provided. Write titles and descriptions in every buyer language you can.",
     zh: "根据商家提供的素材新建商品草稿。标题和描述尽量写全买家语言。",
@@ -177,6 +181,7 @@ export const productRevise = defineOperation({
   id: "product.revise",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: { en: "Replace title, category and description. A listed product returns to draft until re-attested.", zh: "修改标题、品类和描述。已上架商品会退回草稿，需重新确认。" },
   input: z.object({ productId: id, ...productDetails }),
   output: z.object(seqOut),
@@ -187,6 +192,7 @@ export const productAddSource = defineOperation({
   id: "product.addSource",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Record raw material the supplier dropped in: a file, a link to their own listing, or a message. Kept private; only its hash is public.",
     zh: "记录商家丢进来的原始素材：文件、自家商品链接或一段话。内容私密，公开日志只记哈希。",
@@ -207,6 +213,7 @@ export const productAddMedia = defineOperation({
   id: "product.addMedia",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Add a photo or video. Images edited by an agent must give derivedFrom, the hash of the supplier's original.",
     zh: "添加图片或视频。AI 处理过的图片必须填 derivedFrom（商家原图的哈希）。",
@@ -226,6 +233,7 @@ export const productRemoveMedia = defineOperation({
   id: "product.removeMedia",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: { en: "Remove a photo or video.", zh: "删除图片或视频。" },
   input: z.object({ productId: id, mediaId: id }),
   output: z.object(seqOut),
@@ -243,6 +251,7 @@ export const productDeclareSku = defineOperation({
   id: "product.declareSku",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Declare one variant with its attributes and facts. Always include x:packageWeight and schema:countryOfOrigin. Re-declaring an skuId replaces it.",
     zh: "声明一个规格的属性和事实，必须包含 x:packageWeight 和 schema:countryOfOrigin。同一 skuId 再次声明即替换。",
@@ -262,6 +271,7 @@ export const productRemoveSku = defineOperation({
   id: "product.removeSku",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: { en: "Remove a variant.", zh: "删除一个规格。" },
   input: z.object({ productId: id, skuId: id }),
   output: z.object(seqOut),
@@ -272,6 +282,7 @@ export const productRecordCost = defineOperation({
   id: "product.recordCost",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: {
     en: "Record the supplier's ex-factory price in their own currency; the platform converts to USD at a fixed rate. The retail price is derived from it with zero profit.",
     zh: "记录商家出厂价（可用人民币），平台按当时汇率换算并固定，零利润售价由此计算。",
@@ -292,6 +303,7 @@ export const productAttachEvidence = defineOperation({
   id: "product.attachEvidence",
   kind: "command",
   audience: SUPPLIER_WRITERS,
+  scope: "catalog.write",
   summary: { en: "Attach proof of authenticity for a variant: test report, certificate, factory video, sample photo.", zh: "为规格添加真实性证据：检测报告、证书、工厂视频、样品照片。" },
   input: z.object({
     productId: id,
@@ -308,6 +320,7 @@ export const productAttestationPreview = defineOperation({
   id: "product.attestationPreview",
   kind: "query",
   audience: ["supplier", "agent", "admin"],
+  scope: "catalog.write",
   summary: {
     en: "What the supplier is about to confirm, its content hash, and what buyer-side AI still needs.",
     zh: "商家将要确认的内容、内容哈希，以及买家端 AI 还需要的信息。",
@@ -344,6 +357,7 @@ export const productListMine = defineOperation({
   id: "product.listMine",
   kind: "query",
   audience: ["supplier", "agent"],
+  scope: "catalog.write",
   summary: { en: "List the supplier's products with status.", zh: "列出商家的商品及状态。" },
   input: z.object({ supplierId: id }),
   output: z.object({ items: z.array(z.object({ productId: id, status: z.string(), title: z.record(z.string(), z.string()), category: z.string(), version: z.number().int() })) }),
