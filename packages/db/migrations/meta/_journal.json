@@ -64,6 +64,13 @@
       "when": 1796300597878,
       "tag": "0008_exchange",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796303277868,
+      "tag": "0009_anchors",
+      "breakpoints": true
     }
   ]
 }

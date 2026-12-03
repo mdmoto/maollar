@@ -2,6 +2,7 @@ import { acct, latestTreeHead, logSize, posted, readBalance, type Actor } from "
 import {
   domainKernel,
   exchangeCommands,
+  listAnchors,
   exchangedSince,
   exchangePaused,
   maocoinBalance,
@@ -618,7 +619,31 @@ export const exchangePublic = defineOperation({
   handler: async (input, ctx) => ({ network: ctx.services.exchange.network, exchanges: await publicExchanges(ctx.db(), input.limit) }),
 });
 
+export const logAnchors = defineOperation({
+  id: "log.anchors",
+  kind: "query",
+  audience: ["public"],
+  summary: {
+    en: "Signed tree heads whose root hash was written to Solana in a memo transaction, with the key that signs tree heads.",
+    zh: "根哈希已写进 Solana Memo 交易的签名树头，以及签名树头的公钥。",
+  },
+  input: z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }),
+  output: z.object({
+    keyId: z.string().nullable(),
+    publicKey: z.string().nullable().describe("Ed25519 public key, base64url of the raw 32 bytes"),
+    memoFormat: z.string(),
+    anchors: z.array(z.object({ network: z.string(), treeSize: z.number().int(), rootHash: z.string(), txSignature: z.string(), anchoredAt: z.string() })),
+  }),
+  handler: async (input, ctx) => ({
+    keyId: ctx.services.treeHead.keyId,
+    publicKey: ctx.services.treeHead.publicKey,
+    memoFormat: "maomall:tree-head:v1:{treeSize}:{rootHash}",
+    anchors: await listAnchors(ctx.db(), input.limit),
+  }),
+});
+
 export const EXCHANGE_OPERATIONS = [
+  logAnchors,
   maocoinBalanceOp,
   securityStatusOp,
   securitySendCode,

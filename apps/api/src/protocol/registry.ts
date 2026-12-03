@@ -31,6 +31,8 @@ export type Services = {
   exchange: ExchangeConfig;
   /** 透明度站的二级市场价格（docs/06 §13.6）；enabled 为 false 时不显示 */
   price: { enabled: boolean; fetch(): Promise<MarketPrice | null> };
+  /** 树头签名公钥（Ed25519，base64url 原始字节），公开给任何人核验签名树头 */
+  treeHead: { keyId: string | null; publicKey: string | null };
 };
 
 export type ExchangeConfig = {

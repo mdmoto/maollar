@@ -17,7 +17,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
-import { memoryChain, processPayouts, reconcile, type SignerConfig } from "@maollar/signer";
+import { anchorTreeHead, memoryChain, processPayouts, reconcile, type SignerConfig } from "@maollar/signer";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BUYER_URL = process.env.BUYER_URL ?? "http://localhost:4174";
@@ -27,6 +27,9 @@ const db = pg as unknown as Db;
 
 const lastCodes = new Map<string, string>();
 const lastMails = new Map<string, string>();
+// 本地的树头签名密钥（每次启动重新生成）
+const treeKeys = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
+const treePublic = toBase64url(new Uint8Array(await crypto.subtle.exportKey("raw", treeKeys.publicKey)));
 const platformKey = toBase64url(new Uint8Array(await crypto.subtle.exportKey("raw", ((await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair).publicKey)));
 
 /** 模拟识别：从商家的一句话里取价格、起订量、发货天数，其余给出示例内容 */
@@ -104,6 +107,7 @@ const services: Services = {
     freezeUrl: `${BUYER_URL}/freeze`,
   },
   // 本地演示数据，页面上会标明"演示"
+  treeHead: { keyId: "dev-tree-1", publicKey: treePublic },
   price: { enabled: true, fetch: async () => ({ priceUsd: "0.0100", source: "Demo data", url: null, at: new Date().toISOString(), demo: true }) },
   intake: { agentName: "猫楽商城整理助手", agentKey: platformKey, extractor: fakeExtractor },
   auth: {
@@ -173,7 +177,11 @@ setInterval(() => {
   void (async () => {
     const r = await processPayouts(db, chain, signerCfg);
     if (r.sent.length || r.settled.length || r.failed.length) console.log(`[dev signer] ${JSON.stringify(r)}`);
-    if (ticks++ % 10 === 0) await reconcile(db, chain, signerCfg);
+    if (ticks++ % 10 === 0) {
+      await reconcile(db, chain, signerCfg);
+      // 演示：每分钟锚定一次（生产默认每天）
+      await anchorTreeHead(db, chain, { treeKey: { keyId: "dev-tree-1", privateKey: treeKeys.privateKey }, signEveryMs: 0, anchorEveryMs: 60_000 });
+    }
   })().catch((e) => console.error("[dev signer]", e));
 }, 3000);
 const n = await seedCatalog(app, (e) => lastCodes.get(e.toLowerCase()));

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@maollar/brand/fonts.css";
 import "@maollar/brand/tokens.css";
 import "./styles.css";
+import { MAX_BROWSER_EVENTS, verifyAnchor, type Step } from "./verify";
 
 /**
  * 猫楽商城公开账本（docs/06 §13.6）：公开、只读、不需要登录。兑换在商城账户里完成，这里不做任何操作。
@@ -31,6 +32,13 @@ type Summary = {
 };
 type Ex = { exchangeId: string; amount: string; address: string; status: "requested" | "settled" | "failed"; requestedAt: string; txSignature: string | null };
 type Rules = { currentTier: number; eligibleGmvUsd: string; tiers: { tier: number; fromUsd: string; toUsd: string; fundReserveBps: number; maocoinPerUsd: string }[] };
+
+type Anchors = {
+  keyId: string | null;
+  publicKey: string | null;
+  memoFormat: string;
+  anchors: { network: string; treeSize: number; rootHash: string; txSignature: string; anchoredAt: string }[];
+};
 
 type Lang = "en" | "zh";
 const T = {
@@ -82,6 +90,19 @@ const T = {
     priceNone: "MAO has no secondary-market price yet.",
     demo: "Demo data",
     source: "Source",
+    anchors: "Anchored on Solana",
+    anchorsLede: "The root hash of the event log is regularly written to Solana in a memo. Once it's there, the history before it can't be rewritten without everyone noticing.",
+    anchorsNone: "Nothing anchored yet.",
+    events: "{n} events",
+    key: "Tree-head signing key {id}",
+    verifyBtn: "Verify the latest anchor in this browser",
+    verifyTooBig: "The log is too long to check in a browser. Use the public API with your own script.",
+    s_download: "Downloaded {n} events and recomputed each leaf hash",
+    s_root: "Recomputed Merkle root matches the anchored root",
+    s_chain: "The memo on Solana holds the same root",
+    s_chainSkip: "Local demo: there is no public chain to check",
+    s_signature: "Latest tree head is signed by the published key",
+    s_signatureSkip: "No signing key published yet",
     verify: "Check it yourself",
     verifyLog: "Event log head and signed root",
     verifyEntries: "Log entries",
@@ -141,6 +162,19 @@ const T = {
     priceNone: "MAO 目前没有二级市场价格。",
     demo: "演示数据",
     source: "来源",
+    anchors: "锚定在 Solana 上",
+    anchorsLede: "事件日志的根哈希定期以 Memo 写进 Solana。写进去以后，它之前的历史就无法悄悄改写。",
+    anchorsNone: "还没有锚定记录。",
+    events: "{n} 条事件",
+    key: "树头签名公钥 {id}",
+    verifyBtn: "在这个浏览器里核对最新一次锚定",
+    verifyTooBig: "日志太长，不适合在浏览器里核对，请用公开接口自己写脚本核对。",
+    s_download: "已下载 {n} 条事件，并逐条重算叶子哈希",
+    s_root: "重算的 Merkle 根与锚定的根一致",
+    s_chain: "Solana 上那笔 Memo 里是同一个根",
+    s_chainSkip: "本地演示：没有公开的链可以查",
+    s_signature: "最新树头由公开的公钥签名",
+    s_signatureSkip: "还没有公布签名公钥",
     verify: "自己核对",
     verifyLog: "事件日志长度和签名根哈希",
     verifyEntries: "日志条目",
@@ -190,14 +224,16 @@ function App() {
   const [sum, setSum] = useState<Summary | null>(null);
   const [rules, setRules] = useState<Rules | null>(null);
   const [ex, setEx] = useState<{ network: string | null; exchanges: Ex[] } | null>(null);
+  const [anchors, setAnchors] = useState<Anchors | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   }, [lang]);
   useEffect(() => {
     const load = () =>
-      Promise.all([get<Summary>("transparency.summary"), get<Rules>("rules.get", "?tiers=6"), get<{ network: string | null; exchanges: Ex[] }>("exchange.public", "?limit=20")]).then(
-        ([s, r, e]) => {
+      Promise.all([get<Summary>("transparency.summary"), get<Rules>("rules.get", "?tiers=6"), get<{ network: string | null; exchanges: Ex[] }>("exchange.public", "?limit=20"), get<Anchors>("log.anchors", "?limit=10")]).then(
+        ([s, r, e, a]) => {
+          setAnchors(a);
           setSum(s);
           setRules(r);
           setEx(e);
@@ -374,6 +410,8 @@ function App() {
               </section>
             )}
 
+            {anchors && <AnchorSection anchors={anchors} t={t} when={when} />}
+
             <section>
               <h2>{t("verify")}</h2>
               <p className="small mono">{t("logLine", { n: sum.log.size, root: sum.log.rootHash ? `${sum.log.rootHash.slice(0, 16)}…` : "—" })}</p>
@@ -399,6 +437,84 @@ function App() {
         {t("footer")} <a href={SOURCE}>{t("code")}</a>
       </footer>
     </>
+  );
+}
+
+function AnchorSection({ anchors, t, when }: { anchors: Anchors; t: (k: Key, v?: Record<string, string | number>) => string; when: (iso: string) => string }) {
+  const [steps, setSteps] = useState<Step[] | null>(null);
+  const latest = anchors.anchors[0];
+  async function run() {
+    if (!latest) return;
+    setSteps([]);
+    await verifyAnchor(API, latest, anchors, (s) => setSteps((prev) => [...(prev ?? []), s])).catch((e) =>
+      setSteps((prev) => [...(prev ?? []), { key: "download", ok: false, detail: String(e) }]),
+    );
+  }
+  const label = (s: Step) =>
+    s.key === "download"
+      ? t("s_download", { n: s.detail })
+      : s.key === "root"
+        ? t("s_root")
+        : s.key === "chain"
+          ? s.ok === null
+            ? t("s_chainSkip")
+            : t("s_chain")
+          : s.ok === null
+            ? t("s_signatureSkip")
+            : t("s_signature");
+  return (
+    <section>
+      <h2>{t("anchors")}</h2>
+      <p className="small muted">{t("anchorsLede")}</p>
+      {anchors.anchors.length === 0 ? (
+        <p className="muted">{t("anchorsNone")}</p>
+      ) : (
+        <table className="ex">
+          <tbody>
+            {anchors.anchors.map((a) => (
+              <tr key={`${a.network}:${a.treeSize}`}>
+                <td className="num">{t("events", { n: a.treeSize })}</td>
+                <td className="mono small">{`${a.rootHash.slice(0, 16)}…`}</td>
+                <td className="muted small">{when(a.anchoredAt)}</td>
+                <td className="small">
+                  {a.network === "devnet" ? (
+                    <a href={`https://explorer.solana.com/tx/${a.txSignature}?cluster=devnet`} target="_blank" rel="noopener noreferrer">
+                      {t("tx")}
+                    </a>
+                  ) : (
+                    <span className="mono">{`${a.txSignature.slice(0, 6)}…`}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {anchors.keyId && anchors.publicKey && (
+        <p className="small">
+          {t("key", { id: anchors.keyId })}: <span className="mono">{anchors.publicKey}</span>
+        </p>
+      )}
+      {latest &&
+        (latest.treeSize > MAX_BROWSER_EVENTS ? (
+          <p className="small muted">{t("verifyTooBig")}</p>
+        ) : (
+          <div className="verify">
+            <button type="button" onClick={() => void run()} disabled={steps !== null && steps.length < 4}>
+              {t("verifyBtn")}
+            </button>
+            {steps && (
+              <ul className="checks">
+                {steps.map((s) => (
+                  <li key={s.key} className={s.ok === null ? "skip" : s.ok ? "pass" : "fail"}>
+                    <span aria-hidden="true">{s.ok === null ? "–" : s.ok ? "✓" : "✗"}</span> {label(s)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+    </section>
   );
 }
 

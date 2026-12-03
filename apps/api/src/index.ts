@@ -66,6 +66,9 @@ type Env = {
   EXCHANGE_LIMITS?: string;
   /** 透明度站显示二级市场价格（docs/06 §13.6） */
   PRICE_ENABLED?: string;
+  /** 树头签名公钥（base64url 原始 32 字节）和编号；私钥只在签名服务上 */
+  TREE_HEAD_KEY_ID?: string;
+  TREE_HEAD_PUBLIC_KEY?: string;
 };
 
 const list = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -122,6 +125,7 @@ function services(env: unknown): Services {
       extractor: e.GEMINI_API_KEY && e.GEMINI_MODEL ? geminiExtractor({ apiKey: e.GEMINI_API_KEY, model: e.GEMINI_MODEL }) : null,
     },
     exchange: exchangeConfig(e),
+    treeHead: { keyId: e.TREE_HEAD_KEY_ID ?? null, publicKey: e.TREE_HEAD_PUBLIC_KEY ?? null },
     price: {
       enabled: e.PRICE_ENABLED === "true" && Boolean(e.MAO_MINT),
       fetch: e.MAO_MINT ? dexscreenerPrice({ mint: e.MAO_MINT }) : async () => null,

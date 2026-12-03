@@ -39,6 +39,8 @@ export interface PayoutChain {
   genesisHash(): Promise<string>;
   /** 构建并签名一笔转账，不广播；签名在广播前就确定，先写进发送记录 */
   prepareTransfer(input: { to: string; amount: bigint; memo: string }): Promise<Prepared>;
+  /** 只带一条 Memo 的交易（树头锚定），同样先签名、后广播 */
+  prepareMemo(memo: string): Promise<Prepared>;
   send(wire: string): Promise<void>;
   status(signature: string): Promise<TxStatus>;
   blockHeight(): Promise<bigint>;
@@ -61,6 +63,22 @@ export async function rpcChain(opts: { rpcUrl: string; network: string; mint: st
   const ata = async (owner: Address) => (await findAssociatedTokenPda({ owner, mint, tokenProgram }))[0];
   const hotAta = await ata(opts.hot.address);
   const reserveAta = await ata(address(opts.reserveOwner));
+  /** 热钱包付手续费并签名，不广播 */
+  async function build(instructions: Parameters<typeof appendTransactionMessageInstructions>[0]): Promise<Prepared> {
+    const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
+    const message = pipe(
+      createTransactionMessage({ version: 0 }),
+      (m) => setTransactionMessageFeePayerSigner(opts.hot, m),
+      (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
+      (m) => appendTransactionMessageInstructions(instructions, m),
+    );
+    const signed = await signTransactionMessageWithSigners(message);
+    return {
+      signature: getSignatureFromTransaction(signed),
+      lastValidBlockHeight: BigInt(blockhash.lastValidBlockHeight),
+      wire: getBase64EncodedWireTransaction(signed),
+    };
+  }
   const tokenAmount = async (acc: Address) => {
     try {
       return BigInt((await rpc.getTokenAccountBalance(acc).send()).value.amount);
@@ -76,28 +94,18 @@ export async function rpcChain(opts: { rpcUrl: string; network: string; mint: st
     async genesisHash() {
       return String(await rpc.getGenesisHash().send());
     },
+    async prepareMemo(memo) {
+      return build([getAddMemoInstruction({ memo }, { programAddress: SPL_MEMO_PROGRAM })]);
+    },
     async prepareTransfer({ to, amount, memo }) {
       const owner = address(to);
       const destination = await ata(owner);
-      const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
-      const instructions = [
+      return build([
         await getCreateAssociatedTokenIdempotentInstructionAsync({ payer: opts.hot, owner, mint, ata: destination, tokenProgram }),
         getTransferCheckedInstruction({ source: hotAta, mint, destination, authority: opts.hot, amount, decimals: MAO_DECIMALS }),
         // 使用已部署多年的 SPL Memo v2 程序（这个包默认的是新的地址）
         getAddMemoInstruction({ memo }, { programAddress: SPL_MEMO_PROGRAM }),
-      ];
-      const message = pipe(
-        createTransactionMessage({ version: 0 }),
-        (m) => setTransactionMessageFeePayerSigner(opts.hot, m),
-        (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-        (m) => appendTransactionMessageInstructions(instructions, m),
-      );
-      const signed = await signTransactionMessageWithSigners(message);
-      return {
-        signature: getSignatureFromTransaction(signed),
-        lastValidBlockHeight: BigInt(blockhash.lastValidBlockHeight),
-        wire: getBase64EncodedWireTransaction(signed),
-      };
+      ]);
     },
     async send(wire) {
       await rpc.sendTransaction(wire as never, { encoding: "base64", preflightCommitment: "confirmed" }).send();
@@ -138,13 +146,15 @@ export async function rpcChain(opts: { rpcUrl: string; network: string; mint: st
 export function memoryChain(init: { hot: bigint; reserve: bigint; network?: string }) {
   let height = 100n;
   let seq = 0;
-  const txs = new Map<string, { to: string; amount: bigint; landed: boolean; error?: string }>();
+  const txs = new Map<string, { to: string; amount: bigint; landed: boolean; error?: string; memo?: string }>();
+  const memos: string[] = [];
   const movements: { signature: string; delta: bigint }[] = [];
   const state = { hot: init.hot, reserve: init.reserve, supply: init.hot + init.reserve, received: new Map<string, bigint>() };
   const behaviour = { drop: false, fail: null as string | null };
   const chain: PayoutChain & {
     state: typeof state;
     behaviour: typeof behaviour;
+    memos: string[];
     advance(blocks: number): void;
     steal(amount: bigint): void;
     refill(amount: bigint): void;
@@ -154,6 +164,7 @@ export function memoryChain(init: { hot: bigint; reserve: bigint; network?: stri
     hotOwner: "HotWa11et1111111111111111111111111111111111",
     state,
     behaviour,
+    memos,
     async genesisHash() {
       return "LocalGenesis1111111111111111111111111111111";
     },
@@ -162,9 +173,19 @@ export function memoryChain(init: { hot: bigint; reserve: bigint; network?: stri
       txs.set(signature, { to, amount, landed: false });
       return { signature, lastValidBlockHeight: height + 150n, wire: signature };
     },
+    async prepareMemo(memo) {
+      const signature = `memo${++seq}`.padEnd(64, "x");
+      txs.set(signature, { to: "", amount: 0n, landed: false, memo });
+      return { signature, lastValidBlockHeight: height + 150n, wire: signature };
+    },
     async send(wire) {
       const t = txs.get(wire)!;
       if (behaviour.drop) return;
+      if (t.memo !== undefined) {
+        t.landed = true;
+        memos.push(t.memo);
+        return;
+      }
       if (behaviour.fail) {
         t.error = behaviour.fail;
         t.landed = true;

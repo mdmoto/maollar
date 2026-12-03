@@ -132,3 +132,27 @@ export const chainSnapshots = pgTable("chain_snapshots", {
   ok: boolean("ok").notNull(),
   detail: jsonb("detail").notNull(),
 });
+
+/** 树头锚定（docs/03 审计）：签名树头的根哈希写进 Solana 的 Memo 交易；视图由 TreeHeadAnchored 事件投影 */
+export const anchorsView = pgTable("anchors_view", {
+  network: text("network").notNull(),
+  treeSize: bigint("tree_size", { mode: "number" }).notNull(),
+  rootHash: text("root_hash").notNull(),
+  txSignature: text("tx_signature").notNull(),
+  anchoredAt: ts("anchored_at").notNull(),
+  updatedSeq: bigint("updated_seq", { mode: "number" }).notNull(),
+}, (t) => [primaryKey({ columns: [t.network, t.treeSize] })]);
+
+/** 锚定交易的发送记录：签名在广播前写入，只能追加 */
+export const anchorAttempts = pgTable(
+  "anchor_attempts",
+  {
+    network: text("network").notNull(),
+    treeSize: bigint("tree_size", { mode: "number" }).notNull(),
+    attempt: integer("attempt").notNull(),
+    signature: text("signature").notNull(),
+    lastValidBlockHeight: bigint("last_valid_block_height", { mode: "number" }).notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.network, t.treeSize, t.attempt] })],
+);

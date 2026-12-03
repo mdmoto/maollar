@@ -40,6 +40,7 @@ export function testServices(
       freezeUrl: "http://localhost:5174/freeze",
     },
     price: { enabled: false, fetch: async () => null },
+    treeHead: { keyId: null, publicKey: null },
     auth: {
       rpId: "localhost",
       rpName: "Maollar test",

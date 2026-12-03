@@ -249,3 +249,41 @@ footer {
     display: none;
   }
 }
+
+.verify {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+  justify-items: start;
+}
+.verify button {
+  font: inherit;
+  font-weight: var(--w-medium);
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+  color: var(--ink);
+  border-radius: var(--radius);
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+}
+.verify button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.checks .pass span {
+  color: var(--ok);
+  font-weight: var(--w-bold);
+}
+.checks .fail {
+  color: var(--seal);
+}
+.checks .skip {
+  color: var(--ink-soft);
+}

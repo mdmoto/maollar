@@ -10,7 +10,8 @@
  * 2. 领取 Devnet 测试 SOL（失败时提示去 https://faucet.solana.com 手动领取）。
  * 3. 创建 Token-2022 的 MAO：8 位小数，转账扣 0.5%（docs/03），不设冻结权限。
  * 4. 按档位铸造：每档 1 亿枚，其中 --float 枚给热钱包用于日常兑换，其余进储备。
- * 5. 打印接口和签名服务要用的配置。
+ * 5. 生成树头签名密钥（锚定用）。
+ * 6. 打印接口和签名服务要用的配置。
  */
 import { getCreateAccountInstruction } from "@solana-program/system";
 import {
@@ -161,8 +162,23 @@ if (supply < target) {
   console.log(`链上已有 ${supply / UNIT} 枚，不需要再铸造`);
 }
 
+// 树头签名密钥（Ed25519）：私钥只给签名服务，公钥公开在接口上
+const treeFile = join(dir, "tree-head.json");
+if (!existsSync(treeFile)) {
+  const kp = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
+  const b64 = (b: ArrayBuffer) => Buffer.from(b).toString("base64url");
+  writeFileSync(
+    treeFile,
+    JSON.stringify({ keyId: `tree-${new Date().toISOString().slice(0, 10)}`, pkcs8: b64(await crypto.subtle.exportKey("pkcs8", kp.privateKey)), publicKey: b64(await crypto.subtle.exportKey("raw", kp.publicKey)) }),
+    { mode: 0o600 },
+  );
+}
+const tree = JSON.parse(readFileSync(treeFile, "utf8")) as { keyId: string; pkcs8: string; publicKey: string };
+
 console.log(`
 接口（apps/api）和签名服务（apps/signer）的配置：
+  TREE_HEAD_KEY_ID = "${tree.keyId}"
+  TREE_HEAD_PUBLIC_KEY = "${tree.publicKey}"     # 只配在接口上（公开值）
   EXCHANGE_NETWORK = "devnet"
   MAO_MINT = "${mint.address}"
   MAO_RESERVE_ADDRESS = "${reserve.address}"
@@ -170,6 +186,7 @@ console.log(`
 
 签名服务的热钱包私钥（只设在签名服务上）：
   wrangler secret put SIGNER_SECRET_KEY < apps/signer/.devnet/hot.json
+  树头签名私钥：把 apps/signer/.devnet/tree-head.json 里的 pkcs8 值用 wrangler secret put TREE_HEAD_KEY 设置
 
 浏览器查看：https://explorer.solana.com/address/${mint.address}?cluster=devnet
 `);

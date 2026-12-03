@@ -2,6 +2,7 @@ import { fromPostgresJs } from "@maollar/core";
 import { createKeyPairSignerFromBytes } from "@solana/kit";
 import postgres from "postgres";
 import { rpcChain } from "./chain.js";
+import { anchorTreeHead, importTreeKey } from "./anchor.js";
 import { assertNotMainnet, processPayouts, reconcile, type SignerConfig } from "./run.js";
 
 /**
@@ -21,6 +22,11 @@ type Env = {
   EXCHANGE_LIMITS?: string;
   /** 链上允许存在的创世额度（docs/03 issuance_index 0），未铸造时为 0 */
   GENESIS_MINTED?: string;
+  /** 树头签名私钥（pkcs8 base64，`wrangler secret put`）和它的编号；公钥配在接口的 TREE_HEAD_PUBLIC_KEY */
+  TREE_HEAD_KEY?: string;
+  TREE_HEAD_KEY_ID?: string;
+  /** 锚定间隔（小时），默认 24 */
+  ANCHOR_EVERY_HOURS?: string;
 };
 
 function config(e: Env): SignerConfig {
@@ -40,7 +46,15 @@ async function run(e: Env) {
     const cfg = config(e);
     const payouts = await processPayouts(db, chain, cfg);
     const recon = await reconcile(db, chain, cfg);
-    return { payouts, reconciliation: { ok: recon.ok, problems: recon.problems } };
+    const anchor =
+      e.TREE_HEAD_KEY && e.TREE_HEAD_KEY_ID
+        ? await anchorTreeHead(db, chain, {
+            treeKey: { keyId: e.TREE_HEAD_KEY_ID, privateKey: await importTreeKey(e.TREE_HEAD_KEY) },
+            signEveryMs: 3600_000,
+            anchorEveryMs: Number(e.ANCHOR_EVERY_HOURS ?? "24") * 3600_000,
+          })
+        : { state: "not-configured" };
+    return { payouts, reconciliation: { ok: recon.ok, problems: recon.problems }, anchor };
   } finally {
     await sql.end({ timeout: 5 });
   }

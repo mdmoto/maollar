@@ -2,7 +2,7 @@
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['payout_attempts', 'chain_snapshots'] LOOP
+  FOREACH t IN ARRAY ARRAY['payout_attempts', 'chain_snapshots', 'anchor_attempts'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_append_only', t);
     EXECUTE format(
       'CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION maollar_forbid_mutation()',

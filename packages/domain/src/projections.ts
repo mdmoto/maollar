@@ -4,11 +4,12 @@ import { orderProjectors } from "./orders.js";
 import { shippingProjectors } from "./shipping.js";
 import { identityProjectors } from "./mandate.js";
 import { EXCHANGE_VIEWS, exchangeProjectors } from "./exchange.js";
+import { ANCHOR_VIEWS, anchorProjectors } from "./anchor.js";
 
 /**
  * 视图投影：只根据事件内容更新视图表，可以清空后从头重放得到同样结果（有测试覆盖）。
  */
-export const VIEWS = ["suppliers_view", "supplier_contacts", "products_view", "skus_view", "accounts", "mandates_view", "identities", "shipping_view", "orders_view", "order_suppliers", "order_contacts", ...EXCHANGE_VIEWS] as const;
+export const VIEWS = ["suppliers_view", "supplier_contacts", "products_view", "skus_view", "accounts", "mandates_view", "identities", "shipping_view", "orders_view", "order_suppliers", "order_contacts", ...EXCHANGE_VIEWS, ...ANCHOR_VIEWS] as const;
 
 const j = (v: unknown) => JSON.stringify(v ?? null);
 const parse = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v);
@@ -186,6 +187,6 @@ const productProjectors: Record<string, Projector> = {
 };
 
 export const PROJECTORS: Record<string, Projector[]> = {};
-for (const group of [supplierProjectors, productProjectors, identityProjectors, buyerProjectors, shippingProjectors, orderProjectors, exchangeProjectors]) {
+for (const group of [supplierProjectors, productProjectors, identityProjectors, buyerProjectors, shippingProjectors, orderProjectors, exchangeProjectors, anchorProjectors]) {
   for (const [type, fn] of Object.entries(group)) (PROJECTORS[type] ??= []).push(fn);
 }

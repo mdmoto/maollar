@@ -183,6 +183,12 @@ importers:
       '@maollar/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@maollar/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@maollar/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^19.3.1
         version: 19.3.1

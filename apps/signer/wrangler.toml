@@ -12,7 +12,9 @@ SOLANA_RPC_URL = "https://api.devnet.solana.com"
 # MAO_MINT = "<devnet-setup 输出的 mint 地址>"
 # MAO_RESERVE_ADDRESS = "<devnet-setup 输出的储备钱包地址>"
 # EXCHANGE_LIMITS = "1,5000,20000,1000000"   # 数额待定（docs/07 A26），须与接口一致
-# 密钥用 `wrangler secret put SIGNER_SECRET_KEY` 设置，绝不写在这里
+# TREE_HEAD_KEY_ID = "<devnet-setup 输出>"
+# ANCHOR_EVERY_HOURS = "24"
+# 密钥用 `wrangler secret put` 设置，绝不写在这里：SIGNER_SECRET_KEY（热钱包）、TREE_HEAD_KEY（树头签名私钥）
 
 [triggers]
 crons = ["* * * * *"]
