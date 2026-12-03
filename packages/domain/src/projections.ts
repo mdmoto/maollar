@@ -125,10 +125,10 @@ const productProjectors: Record<string, Projector> = {
     const p = e.public as Record<string, unknown>;
     const product = await one(tx, "SELECT supplier_id FROM products_view WHERE id = $1", [p.productId]);
     await tx.query(
-      `INSERT INTO skus_view (id, product_id, supplier_id, attributes, facts, updated_seq)
-       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
-       ON CONFLICT (id) DO UPDATE SET attributes = EXCLUDED.attributes, facts = EXCLUDED.facts, updated_seq = EXCLUDED.updated_seq`,
-      [p.skuId, p.productId, product?.supplier_id, j(p.attributes), j(p.facts), e.seq],
+      `INSERT INTO skus_view (id, product_id, supplier_id, attributes, facts, media_ids, updated_seq)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)
+       ON CONFLICT (id) DO UPDATE SET attributes = EXCLUDED.attributes, facts = EXCLUDED.facts, media_ids = EXCLUDED.media_ids, updated_seq = EXCLUDED.updated_seq`,
+      [p.skuId, p.productId, product?.supplier_id, j(p.attributes), j(p.facts), j(p.mediaIds ?? []), e.seq],
     );
     await touch(tx, "products_view", String(p.productId), e, backToDraft);
   },

@@ -1,0 +1,108 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { SOURCE_URL, type Market } from "../api";
+import { useCart } from "../cart";
+import { LANGS, useI18n, type Lang } from "../i18n";
+import { en, th, ar } from "../messages";
+import { useSession } from "../session";
+
+const LANG_NAMES: Record<Lang, string> = { en: en["lang.name"], th: th["lang.name"], ar: ar["lang.name"] };
+const MARKETS: Market[] = ["US", "TH", "SA"];
+
+function SearchBox() {
+  const { t } = useI18n();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [q, setQ] = useState(params.get("q") ?? "");
+  useEffect(() => {
+    setQ(params.get("q") ?? "");
+  }, [params]);
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    navigate(q.trim() ? `/?q=${encodeURIComponent(q.trim())}` : "/");
+  }
+  return (
+    <form className="search" role="search" onSubmit={submit}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" />
+      </svg>
+      <input type="search" aria-label={t("nav.search")} placeholder={t("nav.search")} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
+    </form>
+  );
+}
+
+export function Layout() {
+  const { t, lang, setLang, market, setMarket } = useI18n();
+  const { me, signOut } = useSession();
+  const { count } = useCart();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return (
+    <>
+      <header className="top">
+        <div className="top-inner">
+          <Link to="/" className="brand">
+            <img src="/mark.svg" alt="" />
+            Maollar
+          </Link>
+          <SearchBox />
+          <nav className="tools" aria-label="Maollar">
+            <label className="visually-hidden" htmlFor="ship-to">
+              {t("nav.shipTo")}
+            </label>
+            <select id="ship-to" value={market} onChange={(e) => setMarket(e.target.value as Market)} title={t("nav.shipTo")}>
+              {MARKETS.map((m) => (
+                <option key={m} value={m}>
+                  {t("nav.shipTo")}: {t(`market.${m}`)}
+                </option>
+              ))}
+            </select>
+            <label className="visually-hidden" htmlFor="lang">
+              {t("nav.language")}
+            </label>
+            <select id="lang" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+              {LANGS.map((l) => (
+                <option key={l} value={l} lang={l}>
+                  {LANG_NAMES[l]}
+                </option>
+              ))}
+            </select>
+          </nav>
+          <div className="account">
+            {me ? (
+              <>
+                <Link to="/orders">{t("nav.orders")}</Link>
+                <button type="button" className="link" onClick={() => void signOut()}>
+                  {t("nav.signOut")}
+                </button>
+              </>
+            ) : (
+              <Link to="/signin">{t("nav.signIn")}</Link>
+            )}
+          </div>
+          <Link to="/cart" className="cart-link" aria-label={`${t("nav.cart")} (${count})`}>
+            {t("nav.cart")}
+            {count > 0 && <span className="count">{count}</span>}
+          </Link>
+        </div>
+      </header>
+      <main>
+        <Outlet />
+      </main>
+      <footer>
+        <div className="inner">
+          <span>{t("footer.price")}</span>
+          <span>
+            {t("footer.source")} <a href={SOURCE_URL}>{t("footer.code")}</a>
+            {" · "}
+            {me ? <Link to="/orders">{t("nav.orders")}</Link> : <Link to="/signin">{t("nav.signIn")}</Link>}
+          </span>
+        </div>
+      </footer>
+    </>
+  );
+}

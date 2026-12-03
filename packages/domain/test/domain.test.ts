@@ -144,6 +144,11 @@ describe("AI-native product listing", () => {
     expect(detail.skus[0]!.price).toMatchObject({ priceUsd: "12.20000000", costUsd: "10.01395013", platformProfitUsd: "0.00000000", tier: 1 });
     expect(detail.skus[0]!.facts.find((f) => f.key === "schema:material")).toMatchObject({ provenance: "supplier_declared" });
     expect(detail.media.find((m) => m.derivedFrom)).toMatchObject({ derivedFrom: hash("c"), provenance: "supplier_declared" });
+    // 规格自己的图片：买家选规格时切换
+    const own = detail.skus[0]!.mediaIds;
+    expect(own).toHaveLength(1);
+    expect(detail.media.some((m) => m.mediaId === own[0])).toBe(true);
+    expect((detail.jsonLd as { image: string[] }).image).toEqual(detail.media.filter((m) => own.includes(m.mediaId)).map((m) => m.url));
     expect(detail.jsonLd).toMatchObject({
       "@context": "https://schema.org",
       "@type": "Product",

@@ -10,7 +10,7 @@ AI 原生的跨境零利润商城：中国供应商自助上架，海外买家�
 | --- | --- |
 | `docs/` | 理念、已确认决策、架构、账本规则、对外表述边界、路线图 |
 | `apps/api` | 边缘接口（Cloudflare Workers + Hono），买家端、供应商端、后台、AI 共用 |
-| `apps/web` | 买家端（网页 + H5，后续打包 App） |
+| `apps/web` | 买家端（网页 + H5，英语/泰语/阿拉伯语，后续打包 App） |
 | `apps/supplier` | 供应商端 |
 | `apps/admin` | 平台后台 |
 | `apps/transparency` | 透明度站与兑换 |

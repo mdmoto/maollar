@@ -461,6 +461,7 @@ export const catalogGetProduct = defineOperation({
         attributes: z.record(z.string(), z.string()),
         facts: z.array(z.record(z.string(), z.unknown())),
         evidence: z.array(z.record(z.string(), z.unknown())),
+        mediaIds: z.array(z.string()).describe("Photos of this variant (media.mediaId)"),
         moq: z.number().int().nullable(),
         leadTimeDays: z.number().int().nullable(),
         price: z.record(z.string(), z.unknown()).nullable(),

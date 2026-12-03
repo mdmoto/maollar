@@ -1,0 +1,1 @@
+ALTER TABLE "skus_view" ADD COLUMN "media_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

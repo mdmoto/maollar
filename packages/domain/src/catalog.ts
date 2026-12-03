@@ -87,6 +87,7 @@ export async function getCatalogProduct(db: Sql, productId: string, opts: Catalo
       attributes: parse(s.attributes) as Record<string, string>,
       facts: (parse(s.facts) as Fact[]).map((f) => ({ ...f, value: pick(f.value as never, lang) })),
       evidence: parse(s.evidence) as { evidenceId: string; kind: string; sha256: string; factKeys: string[] }[],
+      mediaIds: (parse(s.media_ids) ?? []) as string[],
       moq: cost ? Number(cost.moq) : null,
       leadTimeDays: cost ? Number(cost.leadTimeDays) : null,
       price: price,
@@ -124,6 +125,7 @@ export type CatalogProduct = {
     attributes: Record<string, string>;
     facts: (Omit<Fact, "value"> & { value: string })[];
     evidence: { evidenceId: string; kind: string; sha256: string; factKeys: string[] }[];
+    mediaIds: string[];
     moq: number | null;
     leadTimeDays: number | null;
     price: Record<string, unknown> | null;
@@ -138,7 +140,7 @@ export function toJsonLd(p: CatalogProduct, _opts: CatalogOptions): Record<strin
       "@type": "Product",
       sku: s.skuId,
       name: [p.title, ...Object.values(s.attributes)].join(" / "),
-      image: images,
+      image: s.mediaIds.length ? p.media.filter((m) => s.mediaIds.includes(m.mediaId)).map((m) => m.url) : images,
       additionalProperty: [] as unknown[],
     };
     for (const f of s.facts) {

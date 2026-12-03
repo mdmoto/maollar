@@ -75,6 +75,8 @@ export const skusView = pgTable(
     attributes: jsonb("attributes").notNull().default(sql`'{}'::jsonb`),
     facts: jsonb("facts").notNull().default(sql`'[]'::jsonb`),
     evidence: jsonb("evidence").notNull().default(sql`'[]'::jsonb`),
+    /** 这个规格对应的图片（商品媒体的 mediaId），买家选规格时切换图片 */
+    mediaIds: jsonb("media_ids").notNull().default(sql`'[]'::jsonb`),
     cost: jsonb("cost"),
     /** 最新价格版本（含完整拆分），历史版本在事件日志 */
     price: jsonb("price"),

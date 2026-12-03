@@ -4,19 +4,22 @@
  *
  *   pnpm --filter @maollar/api dev:local      → http://localhost:8787
  *   验证码打印在终端，也可以 GET /dev/last-code?email=…
+ *   付款走模拟页面 /dev/pay/{orderId}（不经过 Stripe），点"付款"即记为已收款
  */
 import { serve } from "@hono/node-server";
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
-import { domainKernel, supplierCommands, type ListingExtractor } from "@maollar/domain";
+import { captureOrder, domainKernel, supplierCommands, type ListingExtractor } from "@maollar/domain";
 import { toBase64url } from "@maollar/shared";
 import { createApp } from "../src/app.js";
 import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
+import { seedCatalog } from "./dev-seed.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
+const BUYER_URL = process.env.BUYER_URL ?? "http://localhost:4174";
 const pg = new PGlite();
 for (const s of loadMigrationStatements()) await pg.exec(s);
 const db = pg as unknown as Db;
@@ -70,7 +73,12 @@ const services: Services = {
     },
   },
   files: memoryStore(),
-  stripe: null,
+  // 模拟 Stripe：付款页换成本地页面，其余方法本地开发用不到
+  stripe: {
+    async createCheckout(o: { orderId: string }) {
+      return { url: `http://localhost:${PORT}/dev/pay/${o.orderId}`, sessionId: `cs_dev_${o.orderId}` };
+    },
+  } as unknown as Services["stripe"],
   carriers: async (req) => {
     const kg = Number(req.weightKg);
     return [
@@ -83,7 +91,7 @@ const services: Services = {
   auth: {
     rpId: "localhost",
     rpName: "Maollar dev",
-    origins: ["http://localhost:5173", "http://localhost:4173", "http://127.0.0.1:5173"],
+    origins: ["http://localhost:5173", "http://localhost:4173", "http://127.0.0.1:5173", "http://localhost:5174", "http://localhost:4174"],
     admins: { "admin@maollar.dev": "admin" },
     pepper: "dev-only-pepper",
     sessionDays: 30,
@@ -99,5 +107,30 @@ console.log(`[dev] invited supplier ${supplierId} (boss@factory.dev)`);
 const app = createApp({ version: "dev", operations: OPERATIONS, db: () => db, services: () => services });
 app.get("/dev/last-code", (c) => c.json({ code: lastCodes.get(String(c.req.query("email")).toLowerCase()) ?? null }));
 
+app.get("/dev/pay/:orderId", async (c) => {
+  const id = c.req.param("orderId");
+  const { rows } = await db.query<{ totals: unknown; status: string }>("SELECT totals, status FROM orders_view WHERE id = $1", [id]);
+  const o = rows[0];
+  if (!o) return c.text("order not found", 404);
+  const total = (typeof o.totals === "string" ? JSON.parse(o.totals) : o.totals) as { totalUsd: string };
+  return c.html(`<!doctype html><meta name=viewport content="width=device-width"><title>Simulated payment</title>
+<body style="font:16px system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem">
+<p style="color:#a33">Local development only. This page stands in for Stripe Checkout.</p>
+<h1>Pay $${Number(total.totalUsd).toFixed(2)}</h1><p>Order ${id} · ${o.status}</p>
+<form method=post><button style="font:inherit;padding:.8rem 1.6rem">Pay (simulated)</button></form>
+<p><a href="${BUYER_URL}/orders/${id}">Cancel and go back</a></p></body>`);
+});
+app.post("/dev/pay/:orderId", async (c) => {
+  const id = c.req.param("orderId");
+  const { rows } = await db.query<{ totals: unknown }>("SELECT totals FROM orders_view WHERE id = $1", [id]);
+  const total = (typeof rows[0]!.totals === "string" ? JSON.parse(rows[0]!.totals as string) : rows[0]!.totals) as { totalUsd: string };
+  // 按 2.9% + 0.30 估一个手续费，取到分
+  const fee = (Math.round((Number(total.totalUsd) * 0.029 + 0.3) * 100) / 100).toFixed(2);
+  await captureOrder(db, domainKernel, { orderId: id, provider: "stripe", providerRef: `pi_dev_${id}`, amountUsd: Number(total.totalUsd).toFixed(2), providerFeeUsd: fee, idempotencyKey: `pi:pi_dev_${id}` });
+  return c.redirect(`${BUYER_URL}/orders/${id}?paid=1`);
+});
+
 serve({ fetch: app.fetch, port: PORT });
+const n = await seedCatalog(app, (e) => lastCodes.get(e.toLowerCase()));
+console.log(`[dev] seeded ${n} approved products`);
 console.log(`[dev] Maollar API on http://localhost:${PORT}`);
