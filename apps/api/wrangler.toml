@@ -9,8 +9,20 @@ ENVIRONMENT = "development"
 RP_ID = "maollar.com"
 ORIGINS = "https://maollar.com,https://supplier.maollar.com"
 MEDIA_BASE_URL = "https://media.maollar.com"
-# 密钥用 `wrangler secret put` 设置：AUTH_PEPPER、ADMINS（"adam=邮箱"）
+MAIL_FROM = "no-reply@maollar.com"
+AIRWALLEX_ENV = "sandbox"
+# GEMINI_MODEL = "<在 Google AI Studio 选定的模型名>"
 # INTAKE_AGENT_PUBLIC_KEY = "<平台素材识别 AI 的 Ed25519 公钥，base64url>"
+# 密钥用 `wrangler secret put` 设置，绝不写在这里：
+#   AUTH_PEPPER、ADMINS（"adam=邮箱"）、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY
+
+# 每日 01:17 UTC 按最新汇率重算售价
+[triggers]
+crons = ["17 1 * * *"]
+
+# Cloudflare Email Service（Workers 免费版只能发给已验证地址，给商家发验证码需付费版）
+# [[send_email]]
+# name = "EMAIL"
 
 # 以下绑定在对应阶段启用；密钥用 `wrangler secret put`，不写在这里。
 # [[hyperdrive]]

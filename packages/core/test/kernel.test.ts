@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { loadMigrationStatements } from "@maollar/db/migrations";
-import { formatAmount, verifyConsistency, verifyInclusion } from "@maollar/shared";
+import { formatAmount, parseAmount, verifyConsistency, verifyInclusion } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   acct,
@@ -241,10 +241,10 @@ describe("posting rules", () => {
   it("settles suppliers only up to what is payable", async () => {
     await commit(db, capture("o1", "11.77"));
     await expectCode(
-      commit(db, { streamType: "settlement", streamId: "batch-1", expectedVersion: 0, type: "SettlementPaid", public: { supplierId: "s1", batchId: "batch-1", amountUsd: "10.01" }, actor: system }),
+      commit(db, { streamType: "settlement", streamId: "batch-1", expectedVersion: 0, type: "SettlementPaid", public: { supplierId: "s1", batchId: "batch-1", currency: "USD", amount: "10.01" }, actor: system }),
       "INSUFFICIENT_BALANCE",
     );
-    await commit(db, { streamType: "settlement", streamId: "batch-1", expectedVersion: 0, type: "SettlementPaid", public: { supplierId: "s1", batchId: "batch-1", amountUsd: "10.00" }, actor: system });
+    await commit(db, { streamType: "settlement", streamId: "batch-1", expectedVersion: 0, type: "SettlementPaid", public: { supplierId: "s1", batchId: "batch-1", currency: "USD", amount: "10.00" }, actor: system });
     expect((await bal(acct.payable("s1"))).posted).toBe("0.00000000");
   });
 
@@ -298,3 +298,70 @@ describe("audit and transparency", () => {
     expect(await verifyConsistency(2, 5, con.oldRoot, con.newRoot, con.proof)).toBe(true);
   });
 });
+
+describe("CNY payables and FX (owner decision 2026-12-03)", () => {
+  // 72.50 元按价格版本汇率 0.13812345 折 10.01395013 美元；售价 12.20
+  const cnyCapture = (orderId: string) =>
+    capture(orderId, "12.20", { payables: [{ supplierId: "s1", currency: "CNY", amount: "72.50", amountUsd: "10.01395013" }] });
+  const settle = (batchId: string, amount: string, usdSpent: string) =>
+    commit(db, { streamType: "settlement", streamId: batchId, expectedVersion: 0, type: "SettlementPaid", public: { supplierId: "s1", batchId, currency: "CNY", amount, usdSpent, provider: "airwallex" }, actor: system });
+
+  it("books the supplier payable in CNY at its original price and parks the USD in an FX position", async () => {
+    const r = await commit(db, cnyCapture("o1"));
+    expect(r.transfers.filter((t) => t.code.startsWith("capture.payable")).map((t) => [t.code, t.debit, t.credit, formatAmount(t.amount)])).toEqual([
+      ["capture.payable.fx", "USD:clearing:stripe", acct.fxUsd, "10.01395013"],
+      ["capture.payable.cny", acct.fxCny, acct.payable("s1", "CNY"), "72.50000000"],
+    ]);
+    expect((await bal(acct.payable("s1", "CNY"))).posted).toBe("72.50000000");
+    expect((await bal("USD:clearing:stripe")).posted).toBe("0.00000000");
+  });
+
+  it("charges an adverse rate move to the operating budget at settlement and closes the position", async () => {
+    await commit(db, cnyCapture("o1"));
+    const ops = (await bal(acct.ops)).posted;
+    // 结算时人民币升值：72.50 元实际花了 10.10 美元
+    const r = await settle("b1", "72.50", "10.10");
+    expect(r.transfers.map((t) => [t.code, formatAmount(t.amount)])).toEqual([
+      ["settlement", "72.50000000"],
+      ["settlement.fx.buy", "72.50000000"],
+      ["settlement.fx.sell", "10.10000000"],
+      ["settlement.fx.loss", "0.08604987"],
+    ]);
+    expect((await bal(acct.fxUsd)).posted).toBe("0.00000000");
+    expect((await bal(acct.fxCny)).posted).toBe("0.00000000");
+    expect((await bal(acct.payable("s1", "CNY"))).posted).toBe("0.00000000");
+    expect(formatAmount(parseAmount((await bal(acct.ops)).posted) - parseAmount(ops))).toBe("-0.08604987");
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("credits a favourable move to the operating budget, using the average cost across orders", async () => {
+    await commit(db, cnyCapture("o1"));
+    await commit(db, cnyCapture("o2"));
+    const r = await settle("b1", "145.00", "19.90");
+    expect(r.transfers.find((t) => t.code === "settlement.fx.gain")?.amount).toBe(parseAmount("0.12790026"));
+    expect((await bal(acct.fxUsd)).posted).toBe("0.00000000");
+  });
+
+  it("takes a supplier-fault penalty from the CNY payable at the booked rate", async () => {
+    await commit(db, cnyCapture("o1"));
+    const r = await commit(db, order("o1", 1, "PaymentRefunded", { amountUsd: "12.20", liability: "supplier" }));
+    const codes = Object.fromEntries(r.transfers.filter((t) => t.code.startsWith("refund.p")).map((t) => [t.code, formatAmount(t.amount)]));
+    expect(codes).toMatchObject({
+      "refund.payable.cny": "72.50000000",
+      "refund.payable.fx": "10.01395013",
+      "refund.penalty.fx": "1.78604987", // 基金 1.22 + 经营预算 0.56604987
+      "refund.penalty.cny": "12.93082289", // 按 72.50 / 10.01395013 折算
+    });
+    // 商家欠 12.93 元，从下次结算中扣；对应的美元已从敞口释放给买家
+    expect((await bal(acct.payable("s1", "CNY"))).posted).toBe("-12.93082289");
+    expect((await bal(acct.fxUsd)).posted).toBe("-1.78604987");
+    expect((await bal(acct.fxCny)).posted).toBe("12.93082289");
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("refuses to settle more CNY than is owed", async () => {
+    await commit(db, cnyCapture("o1"));
+    await expectCode(settle("b1", "80.00", "11.00"), "INSUFFICIENT_BALANCE");
+  });
+});
+

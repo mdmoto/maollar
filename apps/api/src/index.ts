@@ -1,59 +1,97 @@
 import { fromPostgresJs } from "@maollar/core";
+import { domainKernel, repriceAll } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
 import { r2Store } from "./files/store.js";
+import { airwallexFx } from "./integrations/airwallex.js";
+import { cloudflareMailer, type SendEmailBinding } from "./integrations/cloudflare-email.js";
+import { geminiExtractor } from "./integrations/gemini.js";
 import { OPERATIONS } from "./operations/index.js";
+import type { Services } from "./protocol/registry.js";
 
+/**
+ * Cloudflare Workers 入口。
+ * 普通变量写在 wrangler.toml；密钥用 `wrangler secret put` 设置，绝不进仓库：
+ *   AUTH_PEPPER、ADMINS、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY
+ */
 type Env = {
   APP_VERSION: string;
   ENVIRONMENT: string;
   MEDIA_BASE_URL?: string;
   RP_ID?: string;
   ORIGINS?: string;
-  /** "adam=adam@example.com,…"，用 wrangler secret 设置 */
   ADMINS?: string;
-  /** 验证码哈希密钥，用 wrangler secret 设置 */
   AUTH_PEPPER?: string;
+  /** Neon，经 Hyperdrive */
   DB?: { connectionString: string };
-  /** 平台素材识别 AI 的 Ed25519 公钥（base64url）；私钥不需要（平台内部调用） */
-  INTAKE_AGENT_PUBLIC_KEY?: string;
   /** R2 私有桶 */
   FILES?: Parameters<typeof r2Store>[0];
+  /** Cloudflare Email Service 绑定与发件人 */
+  EMAIL?: SendEmailBinding;
+  MAIL_FROM?: string;
+  /** Airwallex（汇率与供应商付款）；AIRWALLEX_ENV = sandbox | production */
+  AIRWALLEX_CLIENT_ID?: string;
+  AIRWALLEX_API_KEY?: string;
+  AIRWALLEX_ENV?: "sandbox" | "production";
+  /** Gemini 素材识别 */
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  /** 平台素材识别 AI 的 Ed25519 公钥（base64url），商家授权时使用 */
+  INTAKE_AGENT_PUBLIC_KEY?: string;
 };
 
-/** Cloudflare Workers 入口：数据库经 Hyperdrive 连接 Neon（wrangler.toml 中启用 DB 绑定） */
-export default createApp({
-  version: "1.0.0",
-  operations: OPERATIONS,
-  services: (env) => {
-    const e = env as Env;
-    if (!e.AUTH_PEPPER) throw new Error("AUTH_PEPPER secret is not set");
-    return {
-      mediaBaseUrl: e.MEDIA_BASE_URL ?? "https://media.maollar.com",
-      // 汇率来源待定（docs/05 待确认事项）；未配置前人民币报价会返回 FX_UNAVAILABLE
-      fx: async () => null,
-      // 邮件服务待定（docs/05）；未配置前验证码登录返回 MAILER_UNAVAILABLE
-      mailer: unconfiguredMailer,
-      // 大模型待实测后选定（docs/05）；选定后在这里接入 ListingExtractor 实现
-      intake: { agentName: "Maollar intake AI", agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null, extractor: null },
-      files: (() => {
-        if (!e.FILES) throw new Error("FILES binding (R2) is not configured");
-        return r2Store(e.FILES);
-      })(),
-      auth: {
-        rpId: e.RP_ID ?? "maollar.com",
-        rpName: "Maollar",
-        origins: (e.ORIGINS ?? "https://maollar.com").split(",").map((s) => s.trim()),
-        admins: parseAdmins(e.ADMINS),
-        pepper: e.AUTH_PEPPER,
-        sessionDays: 30,
-      },
-    };
+// 同一个 Worker 实例内复用 Airwallex 访问令牌
+let fxMemo: { key: string; fn: Services["fx"] } | null = null;
+function fxFor(e: Env): Services["fx"] {
+  if (!e.AIRWALLEX_CLIENT_ID || !e.AIRWALLEX_API_KEY) return async () => null;
+  const environment = e.AIRWALLEX_ENV === "production" ? "production" : "sandbox";
+  const key = `${e.AIRWALLEX_CLIENT_ID}:${environment}`;
+  if (fxMemo?.key !== key) fxMemo = { key, fn: airwallexFx({ clientId: e.AIRWALLEX_CLIENT_ID, apiKey: e.AIRWALLEX_API_KEY, environment }) };
+  return fxMemo.fn;
+}
+
+function services(env: unknown): Services {
+  const e = env as Env;
+  if (!e.AUTH_PEPPER) throw new Error("AUTH_PEPPER secret is not set");
+  if (!e.FILES) throw new Error("FILES binding (R2) is not configured");
+  return {
+    mediaBaseUrl: e.MEDIA_BASE_URL ?? "https://media.maollar.com",
+    fx: fxFor(e),
+    mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "Maollar" }) : unconfiguredMailer,
+    files: r2Store(e.FILES),
+    intake: {
+      agentName: "Maollar intake AI",
+      agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null,
+      extractor: e.GEMINI_API_KEY && e.GEMINI_MODEL ? geminiExtractor({ apiKey: e.GEMINI_API_KEY, model: e.GEMINI_MODEL }) : null,
+    },
+    auth: {
+      rpId: e.RP_ID ?? "maollar.com",
+      rpName: "Maollar",
+      origins: (e.ORIGINS ?? "https://maollar.com").split(",").map((s) => s.trim()),
+      admins: parseAdmins(e.ADMINS),
+      pepper: e.AUTH_PEPPER,
+      sessionDays: 30,
+    },
+  };
+}
+
+function db(env: unknown) {
+  const e = env as Env;
+  if (!e.DB) throw new Error("DB binding (Hyperdrive) is not configured");
+  return fromPostgresJs(postgres(e.DB.connectionString, { max: 5, fetch_types: false }) as never);
+}
+
+const app = createApp({ version: "1.0.0", operations: OPERATIONS, services, db });
+
+export default {
+  fetch: app.fetch,
+  /** 每日定时任务（wrangler.toml [triggers]）：按最新汇率和档位重算售价，只影响新订单 */
+  async scheduled(_event: unknown, env: unknown, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    ctx.waitUntil(
+      repriceAll(db(env), domainKernel, fxFor(env as Env), { kind: "system", id: "daily-reprice" }).then((r) =>
+        console.log(JSON.stringify({ job: "daily-reprice", ...r })),
+      ),
+    );
   },
-  db(env) {
-    const e = env as Env;
-    if (!e.DB) throw new Error("DB binding (Hyperdrive) is not configured");
-    return fromPostgresJs(postgres(e.DB.connectionString, { max: 5, fetch_types: false }) as never);
-  },
-});
+};

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { acct } from "./accounts.js";
 import { KernelError } from "./errors.js";
 import type { StoredEvent } from "./events.js";
-import { spendable, type Balance, type Transfer, type TransferSpec } from "./ledger.js";
+import { posted, spendable, type Balance, type Transfer, type TransferSpec } from "./ledger.js";
 
 /**
  * 记账规则（借鉴 Formance 的声明式记账）：每类资金事件一个规则，
@@ -68,8 +68,24 @@ export const paymentCaptured = z.object({
   providerFeeUsd: usd,
   /** Eligible GMV：已核验商品销售额，不含运费、手续费 */
   eligibleUsd: usd,
-  /** 应付各供应商的成本（含其承担的运费） */
-  payables: z.array(z.object({ supplierId: ref, amountUsd: usd }).strict()).min(1),
+  /**
+   * 应付各供应商的成本（含其承担的运费）。人民币报价的商家按人民币原价记应付（负责人 2026-12-03 确定），
+   * amountUsd 为按价格版本汇率折算的美元，用于本次分配；汇率在结算前的波动由经营预算吸收。
+   */
+  payables: z
+    .array(
+      z
+        .object({
+          supplierId: ref,
+          amountUsd: usd,
+          currency: z.enum(["USD", "CNY"]).optional(),
+          /** currency = CNY 时必填：人民币原价 */
+          amount: usd.optional(),
+        })
+        .strict()
+        .refine((x) => (x.currency ?? "USD") === "USD" || x.amount !== undefined, "amount is required for CNY payables"),
+    )
+    .min(1),
   /** 支付时固定的原币种信息，之后不得重算 */
   source: z
     .object({
@@ -93,8 +109,7 @@ const capture: Rule<z.infer<typeof paymentCaptured>> = {
     const A = amt(p.amountUsd);
     const F = amt(p.providerFeeUsd);
     const E = amt(p.eligibleUsd);
-    const payables = p.payables.map((x) => ({ account: acct.payable(x.supplierId), amount: amt(x.amountUsd) }));
-    const payableTotal = sum(payables.map((x) => x.amount));
+    const payableTotal = sum(p.payables.map((x) => amt(x.amountUsd)));
     if (A <= 0n) throw new KernelError("INVALID_EVENT", "amountUsd must be positive");
     if (E > A) throw new KernelError("INVALID_EVENT", "eligibleUsd cannot exceed amountUsd");
     if (payableTotal + F > A) throw new KernelError("INVALID_EVENT", "payables plus provider fee exceed amountUsd");
@@ -111,7 +126,15 @@ const capture: Rule<z.infer<typeof paymentCaptured>> = {
 
     single(acct.buyers, clearing, A, "capture");
     if (remainder < 0n) single(acct.sponsor, clearing, -remainder, "capture.subsidy");
-    for (const x of payables) single(clearing, x.account, x.amount, "capture.payable");
+    for (const x of p.payables) {
+      if ((x.currency ?? "USD") === "USD") {
+        single(clearing, acct.payable(x.supplierId), amt(x.amountUsd), "capture.payable");
+      } else {
+        // 美元进入汇率敞口，人民币应付按原价记账
+        single(clearing, acct.fxUsd, amt(x.amountUsd), "capture.payable.fx");
+        single(acct.fxCny, acct.payable(x.supplierId, "CNY"), amt(x.amount!), "capture.payable.cny");
+      }
+    }
     for (const s of alloc?.segments ?? []) single(clearing, acct.fund, amt(s.fundUsd), "capture.fund");
     single(clearing, acct.providerFees, F, "capture.fee");
     if (remainder > 0n) single(clearing, acct.ops, remainder, "capture.ops");
@@ -239,13 +262,27 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
     };
 
     let raised = 0n;
-    for (const x of captured.filter((x) => x.code === "capture.payable")) {
-      const s = prorate(x.amount, R, A);
-      single(x.credit, clearing, s, "refund.payable");
-      raised += s;
+    const t2 = (debit: string, credit: string, amount: Amount, code: string) => single(debit, credit, amount, code);
+    for (const x of c.payables) {
+      const usdShare = prorate(amt(x.amountUsd), R, A);
+      if ((x.currency ?? "USD") === "USD") {
+        t2(acct.payable(x.supplierId), clearing, usdShare, "refund.payable");
+      } else {
+        t2(acct.payable(x.supplierId, "CNY"), acct.fxCny, prorate(amt(x.amount!), R, A), "refund.payable.cny");
+        t2(acct.fxUsd, clearing, usdShare, "refund.payable.fx");
+      }
+      raised += usdShare;
     }
     if (liableSupplier) {
-      single(acct.payable(liableSupplier), clearing, retained, "refund.penalty");
+      const owed = c.payables.find((x) => x.supplierId === liableSupplier)!;
+      if ((owed.currency ?? "USD") === "USD") {
+        t2(acct.payable(liableSupplier), clearing, retained, "refund.penalty");
+      } else {
+        // 罚金按该笔应付的折算汇率从人民币应付中扣，对应的美元从敞口释放
+        const penaltyCny = (retained * amt(owed.amount!)) / amt(owed.amountUsd);
+        t2(acct.payable(liableSupplier, "CNY"), acct.fxCny, penaltyCny, "refund.penalty.cny");
+        t2(acct.fxUsd, clearing, retained, "refund.penalty.fx");
+      }
       raised += retained;
     }
     // 其余（不退的手续费、平台责任时的 15%、取整差额）由经营预算承担，不足由发起方补贴
@@ -271,18 +308,52 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
 
 // ---------- SettlementPaid ----------
 
-export const settlementPaid = z.object({ supplierId: ref, batchId: ref, amountUsd: usd }).strict();
+/**
+ * 给供应商结算。
+ * - USD：应付 → 已付。
+ * - CNY（经 Airwallex 换汇付款）：人民币应付 → 已付；买入的人民币平掉敞口；卖出的美元 usdSpent 从敞口支出。
+ *   这笔人民币当初预留的美元按敞口的平均成本计算，与实际花费的差额（汇率波动）计入经营预算。
+ */
+export const settlementPaid = z
+  .object({
+    supplierId: ref,
+    batchId: ref,
+    currency: z.enum(["USD", "CNY"]),
+    amount: usd,
+    /** currency = CNY 时必填：实际卖出的美元 */
+    usdSpent: usd.optional(),
+    provider: z.string().max(32).optional(),
+  })
+  .strict()
+  .refine((x) => x.currency === "USD" || x.usdSpent !== undefined, "usdSpent is required for CNY settlements");
 
 const settlement: Rule<z.infer<typeof settlementPaid>> = {
   schema: settlementPaid,
   async apply(_event, p, ctx) {
-    const account = acct.payable(p.supplierId);
-    const amount = amt(p.amountUsd);
-    if (amount <= 0n) throw new KernelError("INVALID_EVENT", "amountUsd must be positive");
+    const account = acct.payable(p.supplierId, p.currency);
+    const amount = amt(p.amount);
+    if (amount <= 0n) throw new KernelError("INVALID_EVENT", "amount must be positive");
     if (spendable(await ctx.balance(account)) < amount) {
       throw new KernelError("INSUFFICIENT_BALANCE", `settlement exceeds payable for ${p.supplierId}`);
     }
-    return { transfers: [{ kind: "single", debit: account, credit: acct.suppliersPaid, amount, code: "settlement", ref: p.batchId }] };
+    const t: TransferSpec[] = [];
+    const single = (debit: string, credit: string, a: Amount, code: string) => {
+      if (a > 0n) t.push({ kind: "single", debit, credit, amount: a, code, ref: p.batchId });
+    };
+    if (p.currency === "USD") {
+      single(account, acct.suppliersPaid, amount, "settlement");
+      return { transfers: t };
+    }
+    const usdSpent = amt(p.usdSpent!);
+    const usdPos = posted(await ctx.balance(acct.fxUsd));
+    const cnyShort = -posted(await ctx.balance(acct.fxCny));
+    const earmarked = cnyShort > 0n ? (amount * usdPos) / cnyShort : usdSpent;
+    single(account, acct.suppliersPaidCny, amount, "settlement");
+    single(acct.cnyBought, acct.fxCny, amount, "settlement.fx.buy");
+    single(acct.fxUsd, acct.usdSold, usdSpent, "settlement.fx.sell");
+    if (earmarked > usdSpent) single(acct.fxUsd, acct.ops, earmarked - usdSpent, "settlement.fx.gain");
+    if (earmarked < usdSpent) single(acct.ops, acct.fxUsd, usdSpent - earmarked, "settlement.fx.loss");
+    return { transfers: t };
   },
 };
 

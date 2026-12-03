@@ -180,6 +180,12 @@ export const productEvents = {
       operatingRateBps: z.number().int(),
       variableFeeBps: z.number().int(),
       priceUsd: usd,
+      /** 商家原币报价与折算所用汇率（人民币应付按原价记账，美元仅用于定价） */
+      costCurrency: z.string().length(3),
+      costAmount: decimal,
+      usdRate: decimal,
+      rateSource: z.string().max(100),
+      rateAt: z.string().datetime(),
       costUsd: usd,
       fixedFeesUsd: usd,
       variableFeesUsd: usd,
@@ -322,6 +328,89 @@ function missingForProduct(s: ProductState) {
     for (const key of required) if (!have.has(key)) missing.push(`fact:${skuId}:${key}`);
   }
   return missing;
+}
+
+// ---------- 定价 ----------
+
+export async function currentTier(db: Sql) {
+  const { rows } = await db.query<{ progress: string }>("SELECT progress FROM gmv_state WHERE id = 1");
+  return tierAt(parseAmount(String(rows[0]?.progress ?? "0")));
+}
+
+/** 同一次定价中每种货币只取一次汇率 */
+export function rateCache(fx: FxProvider) {
+  const cache = new Map<string, Promise<{ usdRate: string; source: string; at: string } | null>>();
+  return (currency: string) => {
+    if (currency === "USD") return Promise.resolve({ usdRate: "1", source: "identity", at: new Date(0).toISOString() });
+    if (!cache.has(currency)) cache.set(currency, fx(currency));
+    return cache.get(currency)!;
+  };
+}
+
+/** 按当天汇率和当前档位计算零利润售价（价格版本的内容，不含编号） */
+export async function priceFor(cost: Record<string, unknown>, tier: number, rates: ReturnType<typeof rateCache>) {
+  const currency = String(cost.currency);
+  const rate = await rates(currency);
+  if (!rate) throw new DomainError("FX_UNAVAILABLE", `no exchange rate for ${currency}`);
+  const costUsd = convertToUsd(String(cost.amount), rate.usdRate);
+  return {
+    tier,
+    fundRateBps: fundRateBps(tier),
+    operatingRateBps: OPERATING_BUDGET_BPS,
+    variableFeeBps: PRICING.variableFeeBps,
+    costCurrency: currency,
+    costAmount: String(cost.amount),
+    usdRate: rate.usdRate,
+    rateSource: rate.source,
+    rateAt: new Date(rate.at).toISOString(),
+    ...computeZeroProfitPrice({
+      costUsd,
+      fixedFeesUsd: PRICING.fixedFeesUsd,
+      variableFeeBps: PRICING.variableFeeBps,
+      fundRateBps: fundRateBps(tier),
+      operatingRateBps: OPERATING_BUDGET_BPS,
+    }),
+  };
+}
+
+/**
+ * 每日重算（负责人 2026-12-03 确定）：按最新汇率和当前档位重算所有在售规格，
+ * 售价有变化的发布新价格版本，只影响之后的新订单。返回发布的版本数。
+ */
+export async function repriceAll(db: Db, kernel: DomainKernel, fx: FxProvider, actor: Actor) {
+  if (actor.kind !== "system" && actor.kind !== "admin") throw new DomainError("FORBIDDEN", "system only");
+  const { rows } = await db.query<{ id: string }>("SELECT id FROM products_view WHERE status = 'approved' ORDER BY id");
+  const tier = await currentTier(db);
+  const rates = rateCache(fx);
+  let published = 0;
+  const failed: string[] = [];
+  for (const { id: productId } of rows) {
+    const s = await getProduct(db, productId);
+    if (s.status !== "approved") continue;
+    const { rows: current } = await db.query<{ id: string; price: unknown }>("SELECT id, price FROM skus_view WHERE product_id = $1", [productId]);
+    const now = new Map(current.map((r) => [r.id, (typeof r.price === "string" ? JSON.parse(r.price) : r.price) as Record<string, unknown> | null]));
+    const changes = [];
+    try {
+      for (const [skuId, k] of s.skus) {
+        const next = await priceFor(k.cost!, tier, rates);
+        const prev = now.get(skuId);
+        if (!prev || prev.priceUsd !== next.priceUsd || prev.tier !== next.tier) changes.push({ skuId, version: k.priceVersion + 1, ...next });
+      }
+    } catch (e) {
+      if (e instanceof DomainError && e.code === "FX_UNAVAILABLE") {
+        failed.push(productId);
+        continue;
+      }
+      throw e;
+    }
+    if (!changes.length) continue;
+    await kernel.commitBatch(
+      db,
+      changes.map((p, i) => eventInput(actor, PRODUCT_STREAM, productId, s.version + i, "PriceVersionPublished", { productId, ...p })),
+    );
+    published += changes.length;
+  }
+  return { products: rows.length, published, failed };
 }
 
 export async function getProduct(db: Sql, productId: string) {
@@ -517,23 +606,10 @@ export function productCommands(kernel: DomainKernel, fx: FxProvider) {
         const r = await write(db, actor, s, input.productId, "ProductRejected", { reasonCode: input.reasonCode ?? "OTHER", note: input.note }, opts);
         return { seq: r.event.seq, prices: [] };
       }
-      const { rows } = await db.query<{ progress: string }>("SELECT progress FROM gmv_state WHERE id = 1");
-      const tier = tierAt(parseAmount(String(rows[0]?.progress ?? "0")));
-      const prices = [...s.skus.entries()].map(([skuId, k]) => ({
-        skuId,
-        version: k.priceVersion + 1,
-        tier,
-        fundRateBps: fundRateBps(tier),
-        operatingRateBps: OPERATING_BUDGET_BPS,
-        variableFeeBps: PRICING.variableFeeBps,
-        ...computeZeroProfitPrice({
-          costUsd: String(k.cost!.costUsd),
-          fixedFeesUsd: PRICING.fixedFeesUsd,
-          variableFeeBps: PRICING.variableFeeBps,
-          fundRateBps: fundRateBps(tier),
-          operatingRateBps: OPERATING_BUDGET_BPS,
-        }),
-      }));
+      const tier = await currentTier(db);
+      const rates = rateCache(fx);
+      const prices = [];
+      for (const [skuId, k] of s.skus) prices.push({ skuId, version: k.priceVersion + 1, ...(await priceFor(k.cost!, tier, rates)) });
       const inputs = [
         eventInput(actor, PRODUCT_STREAM, input.productId, s.version, "ProductApproved", { productId: input.productId }, opts),
         ...prices.map((p, i) => eventInput(actor, PRODUCT_STREAM, input.productId, s.version + 1 + i, "PriceVersionPublished", { productId: input.productId, ...p })),

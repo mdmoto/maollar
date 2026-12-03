@@ -216,3 +216,32 @@ describe("AI-native product listing", () => {
     ).rejects.toThrow(/invalid ProductDrafted/);
   });
 });
+
+describe("daily repricing (owner decision 2026-12-03)", () => {
+  it("publishes a new price version only when the rate or tier changes the price", async () => {
+    let rate = "0.13812345";
+    const supplierId = await approvedSupplier();
+    const { productId, skuId } = await listedProduct(supplierId);
+    const system: Actor = { kind: "system", id: "reprice" };
+    const { repriceAll } = await import("../src/index.js");
+    const fxNow = async () => ({ usdRate: rate, source: "airwallex", at: "2026-12-04T00:00:00.000Z" });
+
+    expect((await repriceAll(db, domainKernel, fxNow, system)).published).toBe(0);
+    rate = "0.14000000"; // 人民币升值
+    const r = await repriceAll(db, domainKernel, fxNow, system);
+    expect(r).toMatchObject({ products: 1, published: 1, failed: [] });
+    const sku = await view("skus_view", skuId);
+    // 72.50 × 0.14 = 10.15；10.15 / 0.821 = 12.363 → 12.37
+    expect(sku.price).toMatchObject({ priceUsd: "12.37000000", costCurrency: "CNY", costAmount: "72.50", usdRate: "0.14000000", rateSource: "airwallex" });
+    expect(sku.price_version).toBe(2);
+    expect((await view("products_view", productId)).status).toBe("approved");
+  });
+
+  it("skips products whose currency has no rate instead of failing the whole run", async () => {
+    const supplierId = await approvedSupplier();
+    await listedProduct(supplierId);
+    const { repriceAll } = await import("../src/index.js");
+    const r = await repriceAll(db, domainKernel, async () => null, { kind: "system", id: "reprice" });
+    expect(r.failed).toHaveLength(1);
+  });
+});
