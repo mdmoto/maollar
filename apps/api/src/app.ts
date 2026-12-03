@@ -1,5 +1,6 @@
 import type { Db } from "@maollar/core";
 import { authenticate as builtinAuthenticate } from "./auth/index.js";
+import { bodyLimit } from "hono/body-limit";
 import { Hono, type Context } from "hono";
 import { ownerOf, saveFile } from "./files/service.js";
 import { captureOrder, domainKernel, recordTopUp } from "@maollar/domain";
@@ -45,6 +46,30 @@ export function createApp(deps: AppDeps) {
   app.use("*", async (c, next) => {
     await next();
     c.header("Link", `<${SOURCE_URL}>; rel="source"`, { append: true });
+  });
+
+  // 请求体上限：JSON 接口、MCP、OAuth 最多 1 MB（文件上传走 PUT /v1/files，按类型单独限制）
+  const jsonLimit = bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: (c) => c.json({ error: { code: "PAYLOAD_TOO_LARGE", message: "request body is larger than 1 MB" } }, 413),
+  });
+  app.use("*", async (c, next) => (c.req.method === "POST" ? jsonLimit(c, next) : next()));
+
+  // 安全响应头：接口主要返回 JSON；少数 HTML（OAuth 出错页）只允许内联样式，不允许脚本，也不能被嵌入别的网页
+  app.use("*", async (c, next) => {
+    await next();
+    const set = (k: string, v: string) => {
+      if (!c.res.headers.has(k)) c.header(k, v);
+    };
+    set("x-content-type-options", "nosniff");
+    set("referrer-policy", "no-referrer");
+    set("x-frame-options", "DENY");
+    set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    const html = (c.res.headers.get("content-type") ?? "").startsWith("text/html");
+    set(
+      "content-security-policy",
+      html ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" : "default-src 'none'; frame-ancestors 'none'; sandbox",
+    );
   });
 
   // 跨域：一般接口只允许配置的前端来源（买家端、供应商端、后台）；
@@ -147,7 +172,16 @@ export function createApp(deps: AppDeps) {
       }
       const f = await x.services.files.get(sha);
       if (!f) throw new ApiError(404, "NOT_FOUND", "file not found");
-      return new Response(f.body, { headers: { "content-type": f.mime, "content-length": String(f.bytes), "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+      return new Response(f.body, {
+        headers: {
+          "content-type": f.mime,
+          "content-length": String(f.bytes),
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          // PDF 要在后台里直接预览，不加 sandbox（加了浏览器会拒绝显示）；其余类型沿用默认的 sandbox
+          ...(f.mime === "application/pdf" ? { "content-security-policy": "default-src 'none'; frame-ancestors 'self'" } : {}),
+        },
+      });
     } catch (err) {
       return fail(c, err);
     }

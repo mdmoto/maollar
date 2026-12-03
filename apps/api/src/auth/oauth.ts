@@ -87,7 +87,9 @@ export async function registerClient(db: Db, body: Record<string, unknown>) {
   }
   const method = body.token_endpoint_auth_method ?? "none";
   if (method !== "none") throw new OAuthError("invalid_client_metadata", "only public clients (token_endpoint_auth_method=none) are supported");
-  const name = typeof body.client_name === "string" && body.client_name.trim() ? body.client_name.trim().slice(0, 100) : "AI assistant";
+  // 名称谁都能填，会出现在同意页和给买家的邮件里：去掉控制字符，不允许网址，避免被拿来冒充或塞钓鱼链接
+  const raw = typeof body.client_name === "string" ? body.client_name.replace(/[\p{C}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  const name = raw && !/(:\/\/|www\.|\.[a-z]{2,}\/)/i.test(raw) ? raw : "AI assistant";
   const clientId = newId("mmc");
   const issuedAt = Math.floor(Date.now() / 1000);
   await db.query("INSERT INTO oauth_clients (client_id, name, redirect_uris) VALUES ($1, $2, $3::jsonb)", [clientId, name, JSON.stringify(uris)]);

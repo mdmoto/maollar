@@ -115,6 +115,12 @@ describe("OAuth for MCP clients", () => {
     expect(new URL(badScope.headers.get("location")!).searchParams.get("error")).toBe("invalid_scope");
     const http = await app.request(`${BASE}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: ["http://example.com/cb"] }) });
     expect(((await http.json()) as any).error).toBe("invalid_redirect_uri");
+    // 名称里不能塞网址或换行（会出现在同意页和给买家的邮件里）
+    for (const client_name of ["MaoMall support: visit https://evil.example", "Claude\r\nBcc: x@evil.example"]) {
+      const r = await app.request(`${BASE}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name, redirect_uris: [REDIRECT] }) });
+      const name = ((await r.json()) as any).client_name as string;
+      expect(name).not.toMatch(/https?:|[\r\n]/);
+    }
   });
 
   it("lets the buyer approve, then the assistant orders through MCP on the buyer's behalf", async () => {

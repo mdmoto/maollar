@@ -146,3 +146,15 @@ describe("MCP", () => {
     expect(unknown.body.error.code).toBe(-32602);
   });
 });
+
+describe("hardening", () => {
+  it("sends security headers and refuses oversized request bodies", async () => {
+    const r = await get("/v1/log.head");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("x-frame-options")).toBe("DENY");
+    expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+    const big = await app().request("/mcp", { method: "POST", body: "x".repeat(1024 * 1024 + 10), headers: { "content-type": "application/json" } });
+    expect(big.status).toBe(413);
+  });
+});

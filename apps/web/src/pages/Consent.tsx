@@ -63,6 +63,8 @@ export function Consent() {
         </span>
       </div>
       <h1>{t("consent.title", { client: req.clientName })}</h1>
+      {/* 名称是客户端自己报的，任何人都能注册；真正能核对的是回跳的网址 */}
+      <p className="banner small">{t("consent.check", { host: req.redirectHost })}</p>
       <p className="muted">{t("consent.lede")}</p>
       <ul className="consent-rights">
         <li>{t("ai.always")}</li>

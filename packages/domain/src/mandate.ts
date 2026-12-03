@@ -39,7 +39,7 @@ export const mandateEvents = {
       mandateId: id,
       principal: z.string().regex(/^(supplier|buyer):[A-Za-z0-9_-]{1,64}$/),
       agentId: id,
-      agentName: z.string().min(1).max(100),
+      agentName: z.string().min(1).max(100).regex(/^[^\p{C}]+$/u, "no control characters"),
       agentKey: base64url.length(43).optional(),
       /** OAuth 方式：注册时分配的客户端编号（公开信息） */
       oauthClientId: id.optional(),

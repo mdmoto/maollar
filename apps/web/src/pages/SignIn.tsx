@@ -42,7 +42,9 @@ export function SignIn() {
   const { signIn, me } = useSession();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = params.get("next")?.startsWith("/") ? params.get("next")! : "/";
+  // 只允许站内路径："//evil.com" 和 "/\evil.com" 会被浏览器当成别的网站
+  const wanted = params.get("next") ?? "";
+  const next = /^\/(?![\/\\])/.test(wanted) ? wanted : "/";
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
