@@ -1,7 +1,11 @@
 import { pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { createdAt, usd } from "./common.js";
 
-export const accountKind = pgEnum("account_kind", ["buyer", "supplier_member", "admin"]);
+/**
+ * 账号类型。供应商权限不靠 kind，而是看 supplier_members 表；
+ * partner = 负责招募供应商的合作伙伴，只能发邀请。
+ */
+export const accountKind = pgEnum("account_kind", ["buyer", "supplier_member", "admin", "partner"]);
 
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),

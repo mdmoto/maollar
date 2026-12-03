@@ -29,6 +29,8 @@ export const products = pgTable("products", {
   categoryId: uuid("category_id").references(() => categories.id),
   status: productStatus("status").notNull().default("draft"),
   title: jsonb("title").notNull(),
+  description: jsonb("description").notNull().default({}),
+  reviewNote: text("review_note"),
   createdAt: createdAt(),
 });
 
@@ -44,7 +46,10 @@ export const skus = pgTable("skus", {
 export const evidenceFiles = pgTable("evidence_files", {
   id: uuid("id").primaryKey().defaultRandom(),
   supplierId: uuid("supplier_id").notNull().references(() => suppliers.id),
+  /** 关联的商品（实拍图、规格书等），资质类证据可为空 */
+  productId: uuid("product_id").references((): AnyPgColumn => products.id),
   kind: text("kind").notNull(),
+  contentType: text("content_type"),
   r2Key: text("r2_key").notNull(),
   sha256: text("sha256").notNull(),
   createdAt: createdAt(),

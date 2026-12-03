@@ -1,4 +1,5 @@
 export * from "./schema/identity.js";
+export * from "./schema/auth.js";
 export * from "./schema/suppliers.js";
 export * from "./schema/catalog.js";
 export * from "./schema/pricing.js";

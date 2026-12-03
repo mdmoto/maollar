@@ -1,9 +1,13 @@
-import { pgEnum, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { accounts } from "./identity.js";
 import { createdAt, currency } from "./common.js";
 
 export const supplierStatus = pgEnum("supplier_status", ["invited", "pending_review", "approved", "suspended", "rejected"]);
 
+/**
+ * 供应商资料（profile）约定字段：
+ * contactName, contactPhone, address, businessLicenseNo, mainCategories(string[]), website, shipFromCity
+ */
 export const suppliers = pgTable("suppliers", {
   id: uuid("id").primaryKey().defaultRandom(),
   legalName: text("legal_name").notNull(),
@@ -12,6 +16,9 @@ export const suppliers = pgTable("suppliers", {
   /** 邀请该供应商的合作伙伴账号 */
   invitedBy: uuid("invited_by").references(() => accounts.id),
   payoutCurrency: currency("payout_currency").notNull().default("CNY"),
+  profile: jsonb("profile").notNull().default({}),
+  reviewNote: text("review_note"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -34,5 +41,18 @@ export const supplierDocuments = pgTable("supplier_documents", {
   kind: text("kind").notNull(),
   r2Key: text("r2_key").notNull(),
   sha256: text("sha256").notNull(),
+  createdAt: createdAt(),
+});
+
+/** 供应商邀请：合作伙伴或管理员发出，链接里的令牌只存哈希，一次性使用。 */
+export const supplierInvitations = pgTable("supplier_invitations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  legalName: text("legal_name"),
+  tokenHash: text("token_hash").notNull().unique(),
+  invitedBy: uuid("invited_by").notNull().references(() => accounts.id),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  supplierId: uuid("supplier_id").references(() => suppliers.id),
   createdAt: createdAt(),
 });
