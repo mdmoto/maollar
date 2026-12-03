@@ -1,7 +1,10 @@
 import { canonicalJson, leafHash, sha256Hex, type Json } from "@maollar/shared";
 
-export type ActorKind = "buyer" | "agent" | "supplier" | "admin" | "system" | "provider";
-export type Actor = { kind: ActorKind; id: string; mandateId?: string };
+export type ActorKind = "buyer" | "agent" | "supplier" | "partner" | "admin" | "system" | "provider";
+/**
+ * 操作者。AI 代办时 kind = agent，onBehalfOf 写明委托人（如 "supplier:sup_x"），mandateId 写明所用授权凭证。
+ */
+export type Actor = { kind: ActorKind; id: string; mandateId?: string; onBehalfOf?: string };
 
 export type StoredEvent = {
   seq: number;
@@ -29,6 +32,7 @@ export const normalizeTime = (t: string | Date) => new Date(t).toISOString();
 export function leafData(e: Omit<StoredEvent, "leafHash">): string {
   const actor: { [key: string]: Json } = { kind: e.actor.kind, id: e.actor.id };
   if (e.actor.mandateId) actor.mandateId = e.actor.mandateId;
+  if (e.actor.onBehalfOf) actor.onBehalfOf = e.actor.onBehalfOf;
   return canonicalJson({
     v: 1,
     seq: e.seq,

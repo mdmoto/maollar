@@ -6,10 +6,17 @@ import { z } from "zod/v4";
  */
 export const API_VERSION = "2026-12-03";
 
-export type Audience = "public" | "buyer" | "agent" | "supplier" | "admin";
+export type Audience = "public" | "buyer" | "agent" | "supplier" | "partner" | "admin";
+
+/** 外部服务：汇率、媒体地址等，生产与测试分别注入 */
+export type Services = {
+  mediaBaseUrl: string;
+  fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
+};
 
 export type OpContext = {
   db(): Db;
+  services: Services;
   actor: Actor | null;
   idempotencyKey: string | null;
   apiVersion: string;
@@ -74,7 +81,10 @@ export function toErrorBody(err: unknown): { status: number; body: ErrorBody } {
   if (err instanceof z.ZodError) {
     return { status: 400, body: { error: { code: "INVALID_INPUT", message: "input does not match the schema", detail: err.issues } } };
   }
-  const k = err as { name?: string; code?: string; message?: string; detail?: unknown };
+  const k = err as { name?: string; code?: string; message?: string; detail?: unknown; status?: number };
+  if (k?.name === "DomainError" && k.code && k.status) {
+    return { status: k.status, body: { error: { code: k.code, message: k.message ?? k.code, ...(k.detail ? { detail: k.detail } : {}) } } };
+  }
   if (k?.name === "KernelError" && k.code) {
     return { status: KERNEL_STATUS[k.code] ?? 400, body: { error: { code: k.code, message: k.message ?? k.code, ...(k.detail ? { detail: k.detail } : {}) } } };
   }

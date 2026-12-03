@@ -190,4 +190,14 @@ export const logConsistencyProof = defineOperation({
   },
 });
 
-export const OPERATIONS = [rulesGet, pricingQuote, logHead, logEntries, logInclusionProof, logConsistencyProof] as const;
+import { MARKETPLACE_OPERATIONS } from "./marketplace.js";
+
+export const OPERATIONS = [
+  rulesGet,
+  pricingQuote,
+  logHead,
+  logEntries,
+  logInclusionProof,
+  logConsistencyProof,
+  ...MARKETPLACE_OPERATIONS,
+] as const;

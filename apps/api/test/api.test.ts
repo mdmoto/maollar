@@ -29,7 +29,14 @@ const secret = defineOperation({
   handler: async () => ({}),
 });
 
-const app = () => createApp({ version: "test", operations: [...OPERATIONS, echo, secret], db: () => db });
+const app = () =>
+  createApp({
+    version: "test",
+    operations: [...OPERATIONS, echo, secret],
+    db: () => db,
+    services: () => ({ mediaBaseUrl: "https://media.test", fx: async () => null }),
+    authenticate: async () => null,
+  });
 const get = async (path: string) => {
   const res = await app().request(path);
   return { status: res.status, body: (await res.json()) as any, headers: res.headers };

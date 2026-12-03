@@ -14,6 +14,7 @@ import { postTransfers, ZERO_BALANCE, type Balance, type LedgerStore, type Trans
 import { RULES, type GmvState, type RuleContext } from "./rules.js";
 import { RISK_EVENT_SCHEMAS } from "./risk.js";
 import type { Db, Sql } from "./sql.js";
+import type { ZodTypeAny } from "zod";
 
 export type AppendInput = {
   streamType: string;
@@ -139,13 +140,64 @@ function fingerprint(e: { type: string; streamType: string; streamId: string; pu
  * 写入一条事件：同一事务内完成 序号分配 → 版本检查 → 记账规则 → 转账 → 视图更新 → 事件写入。
  * 任一步失败整体回滚，序号不会出现空洞。
  */
-export async function commit(db: Db, input: AppendInput): Promise<CommitResult> {
-  try {
-    return await commitOnce(db, input);
-  } catch (err) {
-    throw mapDbError(err);
-  }
+/** 视图投影：在写入事件的同一事务内更新视图表；必须只依赖事件内容，保证可重建 */
+export type Projector = (tx: Sql, event: StoredEvent, privatePayload: { [key: string]: Json } | null) => Promise<void>;
+
+export type KernelConfig = {
+  /** 领域事件的结构（strict），未登记的事件类型只记录不校验 */
+  schemas?: Record<string, ZodTypeAny>;
+  projectors?: Record<string, Projector[]>;
+  /** 可由事件重建的视图表，按依赖顺序（被引用的在前） */
+  views?: readonly string[];
+};
+
+export type Kernel = {
+  commit(db: Db, input: AppendInput): Promise<CommitResult>;
+  /** 多条事件同一事务写入，要么全部成功，要么全部回滚 */
+  commitBatch(db: Db, inputs: readonly AppendInput[]): Promise<CommitResult[]>;
+  /** 清空视图并从第 0 条事件重放 */
+  rebuildViews(db: Db): Promise<number>;
+};
+
+export function createKernel(config: KernelConfig = {}): Kernel {
+  const run = async <T>(p: Promise<T>) => {
+    try {
+      return await p;
+    } catch (err) {
+      throw mapDbError(err);
+    }
+  };
+  return {
+    commit: (db, input) => run(db.transaction((tx) => appendInTx(tx, input, config))),
+    commitBatch: (db, inputs) =>
+      run(
+        db.transaction(async (tx) => {
+          const out: CommitResult[] = [];
+          for (const input of inputs) out.push(await appendInTx(tx, input, config));
+          return out;
+        }),
+      ),
+    rebuildViews: (db) =>
+      db.transaction(async (tx) => {
+        for (const view of [...(config.views ?? [])].reverse()) await tx.query(`DELETE FROM ${view}`);
+        const { rows } = await tx.query(
+          "SELECT e.*, p.payload AS private_payload FROM events e LEFT JOIN event_private p ON p.seq = e.seq ORDER BY e.seq",
+        );
+        for (const r of rows) {
+          const event = rowToEvent(r);
+          const priv = r.private_payload ? (typeof r.private_payload === "string" ? JSON.parse(r.private_payload) : r.private_payload) : null;
+          for (const project of config.projectors?.[event.type] ?? []) await project(tx, event, priv);
+        }
+        return rows.length;
+      }),
+  };
 }
+
+const defaultKernel = createKernel();
+
+/** 只含内核规则的写入（资金事件、风控事件） */
+export const commit = defaultKernel.commit;
+export const commitBatch = defaultKernel.commitBatch;
 
 /** 并发情况下由数据库约束兜底，统一转换为稳定错误码 */
 function mapDbError(err: unknown): unknown {
@@ -159,15 +211,15 @@ function mapDbError(err: unknown): unknown {
   return err;
 }
 
-async function commitOnce(db: Db, input: AppendInput): Promise<CommitResult> {
+async function appendInTx(tx: Sql, input: AppendInput, config: KernelConfig): Promise<CommitResult> {
   const rule = RULES[input.type];
-  const schema = rule?.schema ?? RISK_EVENT_SCHEMAS[input.type];
+  const schema = rule?.schema ?? RISK_EVENT_SCHEMAS[input.type] ?? config.schemas?.[input.type];
   const payload = schema ? schema.safeParse(input.public) : null;
   if (payload && !payload.success) {
     throw new KernelError("INVALID_EVENT", `invalid ${input.type} payload`, { issues: payload.error.issues });
   }
 
-  return db.transaction(async (tx) => {
+  {
     if (input.idempotency) {
       const { rows } = await tx.query(
         "SELECT * FROM events WHERE idempotency_scope = $1 AND idempotency_key = $2",
@@ -261,10 +313,11 @@ async function commitOnce(db: Db, input: AppendInput): Promise<CommitResult> {
 
     const transfers = result ? await postTransfers(store, seq, result.transfers) : [];
     if (result?.gmv) await saveGmv(tx, result.gmv, seq);
+    for (const project of config.projectors?.[event.type] ?? []) await project(tx, event, input.private ?? null);
 
     await tx.query("UPDATE log_state SET next_seq = $1 WHERE id = 1", [seq + 1]);
     return { event, transfers, duplicate: false };
-  });
+  }
 }
 
 async function saveGmv(tx: Sql, g: GmvState, seq: number) {

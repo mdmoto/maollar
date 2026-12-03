@@ -1,8 +1,8 @@
-import type { Db } from "@maollar/core";
+import type { Actor, Db } from "@maollar/core";
 import { Hono } from "hono";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
-import type { Operation } from "./protocol/registry.js";
+import type { OpContext, Operation, Services } from "./protocol/registry.js";
 import { mountRest } from "./protocol/rest.js";
 
 export const SOURCE_URL = "https://github.com/mdmoto/maollar";
@@ -12,11 +12,17 @@ export type AppDeps = {
   db(env: unknown): Db;
   operations: readonly Operation[];
   version: string;
+  services(env: unknown): Services;
+  /**
+   * 识别调用方。身份认证（商家邮箱验证码 + 通行密钥、AI 授权凭证签名）尚未接入，
+   * 生产环境目前返回 null，即只开放公开操作。
+   */
+  authenticate(req: Request, env: unknown): Promise<Actor | null>;
 };
 
 /** 应用工厂：生产环境注入 Hyperdrive 连接，测试注入 PGlite */
 export function createApp(deps: AppDeps) {
-  const app = new Hono<{ Bindings: Record<string, unknown> }>();
+  const app = new Hono<{ Bindings: Record<string, unknown>; Variables: { ctx: Omit<OpContext, "idempotencyKey" | "apiVersion"> } }>();
 
   // AGPL-3.0 第 13 条：每个响应都指向源代码
   app.use("*", async (c, next) => {
@@ -26,15 +32,25 @@ export function createApp(deps: AppDeps) {
 
   app.get("/health", (c) => c.json({ status: "ok", version: deps.version, source: SOURCE_URL }));
 
-  const ctx = (c: { env: unknown }) => ({ db: () => deps.db(c.env), actor: null });
-  mountRest(app, deps.operations, ctx);
+  // 每个请求只建一个数据库连接、只认证一次
+  app.use("*", async (c, next) => {
+    let db: Db | null = null;
+    c.set("ctx", {
+      db: () => (db ??= deps.db(c.env)),
+      services: deps.services(c.env),
+      actor: await deps.authenticate(c.req.raw, c.env),
+    });
+    await next();
+  });
+  const ctx = (c: { get(key: "ctx"): Omit<OpContext, "idempotencyKey" | "apiVersion"> }) => c.get("ctx");
+  mountRest(app, deps.operations, ctx as never);
 
   app.get("/v1/openapi.json", (c) => c.json(openApiDocument(deps.operations, new URL(c.req.url).origin, SOURCE_URL)));
 
   app.post("/mcp", async (c) => {
     const body = await c.req.json().catch(() => null);
     if (body === null) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    const reply = await handleMcp(body, deps.operations, ctx(c), { name: "maollar", version: deps.version });
+    const reply = await handleMcp(body, deps.operations, ctx(c as never), { name: "maollar", version: deps.version });
     return reply === null ? c.body(null, 202) : c.json(reply);
   });
   app.get("/mcp", (c) => c.json({ error: { code: "METHOD_NOT_ALLOWED", message: "use POST for MCP requests" } }, 405));
