@@ -128,7 +128,14 @@ export type Order = {
 };
 
 // ---------- 账户安全与兑换（docs/06 §13） ----------
-export type Security = { totpEnabled: boolean; antiPhishing: string | null; hold: { until: string; reason: string } | null; frozen: boolean };
+export type Security = {
+  totpEnabled: boolean;
+  antiPhishing: string | null;
+  hold: { until: string; reason: string } | null;
+  frozen: boolean;
+  passkeys?: number;
+  resetReview: { status: "pending" | "approved" | "rejected"; requestedAt: string; decidedAt: string | null } | null;
+};
 export type MaocoinBalance = { available: string; frozen: string; exchanging: string };
 export type ExchangeRow = {
   exchangeId: string;

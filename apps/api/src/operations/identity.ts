@@ -12,6 +12,7 @@ import {
   verifyCode,
 } from "../auth/human.js";
 import { approveRequest, denyRequest, describeRequest } from "../auth/oauth.js";
+import { notify, requireTotp, securityStatus } from "../auth/security.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -97,9 +98,29 @@ export const authPasskeyRegister = defineOperation({
   idempotency: "none",
   audience: ["supplier", "partner", "admin", "buyer"],
   summary: { en: "Save the passkey created by the browser.", zh: "保存浏览器生成的通行密钥。" },
-  input: z.object({ response: z.record(z.string(), z.unknown()) }),
+  input: z.object({
+    response: z.record(z.string(), z.unknown()),
+    totpCode: z.string().regex(/^\s*\d{6}\s*$/).optional().describe("Buyers with an authenticator must confirm with its code"),
+  }),
   output: z.object({ credentialId: z.string() }),
-  handler: (input, ctx) => passkeyRegister(ctx.db(), ctx.services.auth, session(ctx), input.response as never),
+  async handler(input, ctx) {
+    const db = ctx.db();
+    // 买家开通了身份验证器：添加通行密钥也要验证器的码。否则拿到邮箱的人可以先加自己的通行密钥，再用它移除验证器（docs/07 A31）
+    if (ctx.actor?.kind === "buyer" && (await securityStatus(db, ctx.actor.id)).totpEnabled) {
+      if (!input.totpCode) throw new ApiError(400, "TOTP_REQUIRED", "confirm with your authenticator code");
+      await requireTotp(db, ctx.services.auth, ctx.actor.id, input.totpCode);
+    }
+    const r = await passkeyRegister(db, ctx.services.auth, session(ctx), input.response as never);
+    if (ctx.actor?.kind === "buyer" && ctx.session?.email) {
+      await notify(db, ctx.services.auth, ctx.services.mailer, {
+        buyerRef: ctx.actor.id,
+        email: ctx.session.email,
+        freezeBaseUrl: ctx.services.exchange.freezeUrl,
+        what: { en: "A passkey was added to your MaoMall account", zh: "你的猫楽商城账户添加了一把通行密钥" },
+      });
+    }
+    return r;
+  },
 });
 
 export const authPasskeyLoginOptions = defineOperation({

@@ -332,3 +332,56 @@ export async function oauthLogin(
   return createSession(db, cfg, { accountId: `buyer:${buyerRef}`, kind: "buyer", principalId: buyerRef }, who.provider, now);
 }
 
+
+// ---------- 通行密钥二次确认（敏感操作，例如移除身份验证器） ----------
+
+export async function passkeyCount(db: Db, email: string) {
+  const { rows } = await db.query<{ n: string }>("SELECT count(*)::text AS n FROM passkeys WHERE email = $1", [email.toLowerCase()]);
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** 只允许本人已注册的通行密钥，并且要求设备验证（指纹、面容或设备密码） */
+export async function passkeyStepUpOptions(db: Db, cfg: AuthConfig, email: string, purpose: string, now = new Date()) {
+  const { rows } = await db.query<{ credential_id: string; transports: unknown }>("SELECT credential_id, transports FROM passkeys WHERE email = $1", [email]);
+  if (!rows.length) throw new ApiError(409, "PASSKEY_REQUIRED", "add a passkey to your account first");
+  const options = await generateAuthenticationOptions({
+    rpID: cfg.rpId,
+    userVerification: "required",
+    allowCredentials: rows.map((r) => ({
+      id: r.credential_id,
+      transports: (typeof r.transports === "string" ? JSON.parse(r.transports) : r.transports) as never,
+    })),
+  });
+  await saveChallenge(db, options.challenge, `stepup:${purpose}`, email, now);
+  return options;
+}
+
+export async function verifyPasskeyStepUp(db: Db, cfg: AuthConfig, email: string, purpose: string, response: AuthenticationResponseJSON, now = new Date()) {
+  const challenge = challengeOf(response.response.clientDataJSON);
+  const stored = await takeChallenge(db, challenge, `stepup:${purpose}`, now);
+  if (stored.email !== email) throw new ApiError(401, "INVALID_PASSKEY", "challenge belongs to another user");
+  const { rows } = await db.query<{ credential_id: string; email: string; public_key: string; counter: number | string; transports: unknown }>(
+    "SELECT * FROM passkeys WHERE credential_id = $1 AND email = $2",
+    [response.id, email],
+  );
+  const pk = rows[0];
+  if (!pk) throw new ApiError(401, "INVALID_PASSKEY", "this passkey is not registered to your account");
+  const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (ch) => ch.charCodeAt(0));
+  const result = await verifyAuthenticationResponse({
+    response,
+    expectedChallenge: challenge,
+    expectedOrigin: cfg.origins,
+    expectedRPID: cfg.rpId,
+    credential: {
+      id: pk.credential_id,
+      publicKey: fromB64url(pk.public_key),
+      counter: Number(pk.counter),
+      transports: (typeof pk.transports === "string" ? JSON.parse(pk.transports) : pk.transports) as never,
+    },
+    requireUserVerification: true,
+  }).catch((e: Error) => {
+    throw new ApiError(401, "INVALID_PASSKEY", e.message);
+  });
+  if (!result.verified) throw new ApiError(401, "INVALID_PASSKEY", "passkey not verified");
+  await db.query("UPDATE passkeys SET counter = $2, last_used_at = $3 WHERE credential_id = $1", [pk.credential_id, result.authenticationInfo.newCounter, now.toISOString()]);
+}

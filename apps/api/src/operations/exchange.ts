@@ -25,13 +25,18 @@ import {
   sendActionCode,
   setAntiPhishing,
   totpEnable,
-  totpReset,
+  applyTotpReset,
+  decideResetReview,
+  pendingResetReviews,
+  requestResetReview,
+  verifyEmailCode,
   totpSetup,
   unfreeze,
   verifyWalletProof,
   walletChallenge,
   type SensitiveAction,
 } from "../auth/security.js";
+import { passkeyCount, passkeyStepUpOptions, verifyPasskeyStepUp } from "../auth/human.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -83,6 +88,7 @@ const securityOut = z.object({
   antiPhishing: z.string().nullable(),
   hold: z.object({ until: z.string(), reason: z.string() }).nullable(),
   frozen: z.boolean(),
+  resetReview: z.object({ status: z.enum(["pending", "approved", "rejected"]), requestedAt: z.string(), decidedAt: z.string().nullable() }).nullable(),
 });
 
 export const securityStatusOp = defineOperation({
@@ -91,8 +97,11 @@ export const securityStatusOp = defineOperation({
   audience: ["buyer"],
   summary: { en: "Authenticator, anti-phishing code and waiting period of the account.", zh: "账户的身份验证器、防钓鱼码和冷静期。" },
   input: z.object({}),
-  output: securityOut,
-  handler: async (_input, ctx) => securityStatus(ctx.db(), buyer(ctx)),
+  output: securityOut.extend({ passkeys: z.number().int() }),
+  handler: async (_input, ctx) => ({
+    ...(await securityStatus(ctx.db(), buyer(ctx))),
+    passkeys: ctx.session?.email ? await passkeyCount(ctx.db(), ctx.session.email) : 0,
+  }),
 });
 
 const sendCodeIn = z.discriminatedUnion("action", [
@@ -172,25 +181,140 @@ export const securityTotpEnable = defineOperation({
   },
 });
 
+export const securityPasskeyOptions = defineOperation({
+  id: "security.passkeyOptions",
+  kind: "command",
+  idempotency: "none",
+  audience: ["buyer"],
+  summary: { en: "Options for navigator.credentials.get() to confirm a sensitive action with your passkey.", zh: "用通行密钥确认敏感操作的参数。" },
+  input: z.object({ purpose: z.enum(["totp.reset"]) }),
+  output: z.record(z.string(), z.unknown()),
+  handler: async (input, ctx) => (await passkeyStepUpOptions(ctx.db(), ctx.services.auth, email(ctx), input.purpose)) as unknown as Record<string, unknown>,
+});
+
 export const securityTotpReset = defineOperation({
   id: "security.totpReset",
   kind: "command",
   idempotency: "none",
   audience: ["buyer"],
   summary: {
-    en: `Remove a lost authenticator with an e-mail code. Exchange is unavailable for ${HOLD_DAYS} days afterwards.`,
-    zh: `用邮箱验证码移除丢失的身份验证器，之后 ${HOLD_DAYS} 天内不能兑换。`,
+    en: `Remove a lost authenticator with an e-mail code and your passkey. Without a passkey, use security.totpResetReview. Exchange is unavailable for ${HOLD_DAYS} days afterwards.`,
+    zh: `用邮箱验证码和通行密钥移除丢失的身份验证器；没有通行密钥的用 security.totpResetReview 申请人工审核。之后 ${HOLD_DAYS} 天内不能兑换。`,
   },
-  input: z.object({ emailCode: code6 }),
+  input: z.object({ emailCode: code6, passkey: z.record(z.string(), z.unknown()) }),
   output: z.object({ holdUntil: z.string() }),
   async handler(input, ctx) {
     const buyerRef = buyer(ctx);
-    const r = await totpReset(ctx.db(), ctx.services.auth, buyerRef, input.emailCode);
+    const db = ctx.db();
+    await verifyPasskeyStepUp(db, ctx.services.auth, email(ctx), "totp.reset", input.passkey as never);
+    await verifyEmailCode(db, ctx.services.auth, buyerRef, "totp.reset", {}, input.emailCode);
+    const r = await applyTotpReset(db, buyerRef, "totp.reset");
     await freezeNotice(ctx, buyerRef, {
       en: `The authenticator was removed from your MaoMall account. Exchange is unavailable until ${r.holdUntil}`,
       zh: `你的猫楽商城账户移除了身份验证器，${r.holdUntil} 之前不能兑换`,
     });
     return r;
+  },
+});
+
+const reviewOut = z.object({ id: z.string(), status: z.enum(["pending", "approved", "rejected"]), requestedAt: z.string() });
+
+export const securityTotpResetReview = defineOperation({
+  id: "security.totpResetReview",
+  kind: "command",
+  idempotency: "none",
+  audience: ["buyer"],
+  summary: {
+    en: "No passkey: ask support to review a request to remove the authenticator. Support confirms your identity before approving.",
+    zh: "没有通行密钥：申请人工审核移除身份验证器，平台核实身份后才会通过。",
+  },
+  input: z.object({ emailCode: code6 }),
+  output: reviewOut,
+  async handler(input, ctx) {
+    const buyerRef = buyer(ctx);
+    const db = ctx.db();
+    if ((await passkeyCount(db, email(ctx))) > 0) throw new ApiError(409, "USE_PASSKEY", "confirm with your passkey instead");
+    await verifyEmailCode(db, ctx.services.auth, buyerRef, "totp.reset", {}, input.emailCode);
+    const r = await requestResetReview(db, buyerRef);
+    await freezeNotice(ctx, buyerRef, {
+      en: "A request to remove the authenticator from your MaoMall account was sent to support for review. Support will contact you before approving it",
+      zh: "有人提交了移除你猫楽商城账户身份验证器的申请，平台核实身份后才会处理",
+    });
+    return { id: r.id, status: r.status, requestedAt: r.requestedAt };
+  },
+});
+
+async function buyerEmail(ctx: OpContext, buyerRef: string) {
+  const { rows } = await ctx.db().query<{ email: string }>("SELECT email FROM accounts WHERE id = $1", [`buyer:${buyerRef}`]);
+  return rows[0]?.email ?? null;
+}
+
+export const securityResetReviews = defineOperation({
+  id: "security.resetReviews",
+  kind: "query",
+  audience: ["admin"],
+  summary: { en: "Pending requests to remove an authenticator, with facts to help confirm the buyer's identity.", zh: "待审核的移除身份验证器申请，以及核实身份用的信息。" },
+  input: z.object({}),
+  output: z.object({
+    items: z.array(
+      reviewOut.extend({
+        buyerRef: z.string(),
+        email: z.string().nullable(),
+        orders: z.number().int(),
+        payoutBound: z.boolean(),
+        maocoinAvailable: z.string(),
+      }),
+    ),
+  }),
+  async handler(_input, ctx) {
+    const db = ctx.db();
+    const items = [];
+    for (const r of await pendingResetReviews(db)) {
+      const { rows } = await db.query<{ n: string }>("SELECT count(*)::text AS n FROM orders_view WHERE buyer_ref = $1", [r.buyerRef]);
+      items.push({
+        id: r.id,
+        status: r.status,
+        requestedAt: r.requestedAt,
+        buyerRef: r.buyerRef,
+        email: await buyerEmail(ctx, r.buyerRef),
+        orders: Number(rows[0]?.n ?? 0),
+        payoutBound: Boolean(await payoutState(db, r.buyerRef)),
+        maocoinAvailable: (await maocoinBalance(db, r.buyerRef)).available,
+      });
+    }
+    return { items };
+  },
+});
+
+export const securityDecideReset = defineOperation({
+  id: "security.decideReset",
+  kind: "command",
+  idempotency: "none",
+  audience: ["admin"],
+  summary: {
+    en: `Approve or reject a request to remove an authenticator after confirming the buyer's identity. Approval starts a ${HOLD_DAYS}-day waiting period.`,
+    zh: `核实买家身份后通过或拒绝移除身份验证器的申请。通过后进入 ${HOLD_DAYS} 天冷静期。`,
+  },
+  input: z.object({ id: z.string().max(40), decision: z.enum(["approve", "reject"]), note: z.string().max(500).optional() }),
+  output: z.object({ status: z.enum(["approved", "rejected"]), holdUntil: z.string().nullable() }),
+  async handler(input, ctx) {
+    const r = await decideResetReview(ctx.db(), { id: input.id, decision: input.decision, adminId: ctx.actor!.id, note: input.note });
+    const to = await buyerEmail(ctx, r.review.buyerRef);
+    if (to) {
+      await notify(ctx.db(), ctx.services.auth, ctx.services.mailer, {
+        buyerRef: r.review.buyerRef,
+        email: to,
+        freezeBaseUrl: ctx.services.exchange.freezeUrl,
+        what:
+          input.decision === "approve"
+            ? {
+                en: `Support approved removing the authenticator from your MaoMall account. Exchange is unavailable until ${r.holdUntil}`,
+                zh: `平台已通过移除你猫楽商城账户身份验证器的申请，${r.holdUntil} 之前不能兑换`,
+              }
+            : { en: "Support did not approve removing the authenticator from your MaoMall account", zh: "平台未通过移除你猫楽商城账户身份验证器的申请" },
+      });
+    }
+    return { status: r.review.status as "approved" | "rejected", holdUntil: r.holdUntil };
   },
 });
 
@@ -649,7 +773,11 @@ export const EXCHANGE_OPERATIONS = [
   securitySendCode,
   securityTotpSetup,
   securityTotpEnable,
+  securityPasskeyOptions,
   securityTotpReset,
+  securityTotpResetReview,
+  securityResetReviews,
+  securityDecideReset,
   securitySetAntiPhishing,
   securityFreeze,
   securityUnfreeze,

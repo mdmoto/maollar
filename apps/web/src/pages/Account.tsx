@@ -1,6 +1,7 @@
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
-import { command, query, type MaocoinBalance, type Security } from "../api";
+import { ApiError, command, query, type MaocoinBalance, type Security } from "../api";
 import { Codes, codesReady, type CodeValues } from "../components/Codes";
 import { TotpSetup } from "../components/TotpSetup";
 import { useI18n } from "../i18n";
@@ -15,7 +16,7 @@ export function Account() {
   const [security, setSecurity] = useState<Security | null>(null);
   const [exchangeOpen, setExchangeOpen] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"totp" | "reset" | "anti" | null>(null);
+  const [panel, setPanel] = useState<"totp" | "reset" | "anti" | "passkey" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -80,6 +81,8 @@ export function Account() {
         {security?.frozen && <p className="banner">{t("account.frozen")}</p>}
         {security?.hold && <p className="banner">{t("account.hold", { date: date(security.hold.until) })}</p>}
         {notice && <p className="banner ok">{notice}</p>}
+        {security?.resetReview?.status === "pending" && <p className="banner">{t("account.reviewPending", { date: date(security.resetReview.requestedAt) })}</p>}
+        {security?.resetReview?.status === "rejected" && <p className="banner">{t("account.reviewRejected")}</p>}
 
         <div className="setting">
           <div>
@@ -91,7 +94,7 @@ export function Account() {
               {t("account.setUp")}
             </button>
           )}
-          {security?.totpEnabled && panel !== "reset" && (
+          {security?.totpEnabled && security.resetReview?.status !== "pending" && panel !== "reset" && (
             <button type="button" className="link" onClick={() => setPanel("reset")}>
               {t("account.totpLost")}
             </button>
@@ -106,12 +109,37 @@ export function Account() {
             }}
           />
         )}
-        {panel === "reset" && (
+        {panel === "reset" && security && (
           <TotpReset
+            passkeys={security.passkeys ?? 0}
+            pending={security.resetReview?.status === "pending"}
             onCancel={() => setPanel(null)}
             onDone={(until) => {
               setPanel(null);
-              setNotice(t("account.totpRemoved", { date: date(until) }));
+              if (until) setNotice(t("account.totpRemoved", { date: date(until) }));
+              load();
+            }}
+          />
+        )}
+
+        <div className="setting">
+          <div>
+            <h3>{t("account.passkeys")}</h3>
+            <p className="small muted">{security ? (security.passkeys ? t("account.passkeyCount", { n: security.passkeys }) : t("account.notSet")) : "…"}</p>
+          </div>
+          {security && panel !== "passkey" && (
+            <button type="button" className="quiet" onClick={() => setPanel("passkey")}>
+              {t("account.passkeyAdd")}
+            </button>
+          )}
+        </div>
+        {panel === "passkey" && security && (
+          <AddPasskey
+            withTotp={security.totpEnabled}
+            onCancel={() => setPanel(null)}
+            onDone={() => {
+              setPanel(null);
+              setNotice(t("account.passkeyAdded"));
               load();
             }}
           />
@@ -150,25 +178,87 @@ export function Account() {
   );
 }
 
-function TotpReset({ onCancel, onDone }: { onCancel(): void; onDone(until: string): void }) {
+function TotpReset({ passkeys, pending, onCancel, onDone }: { passkeys: number; pending: boolean; onCancel(): void; onDone(until: string | null): void }) {
   const { t, explain } = useI18n();
   const [codes, setCodes] = useState<CodeValues>({ totp: "", email: "" });
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
+  async function withPasskey() {
+    setBusy(true);
+    setError(null);
     try {
-      const r = await command<{ holdUntil: string }>("security.totpReset", { emailCode: codes.email });
+      const options = await command<Record<string, unknown>>("security.passkeyOptions", { purpose: "totp.reset" });
+      const passkey = await startAuthentication({ optionsJSON: options as never });
+      const r = await command<{ holdUntil: string }>("security.totpReset", { emailCode: codes.email, passkey });
       onDone(r.holdUntil);
     } catch (e) {
+      setError(e instanceof ApiError ? explain(e) : t("error.INVALID_PASSKEY"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function forReview() {
+    setBusy(true);
+    setError(null);
+    try {
+      await command("security.totpResetReview", { emailCode: codes.email });
+      onDone(null);
+    } catch (e) {
       setError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (pending) return null;
+  return (
+    <div className="stack sub">
+      <p className="small">{passkeys > 0 ? t("account.totpResetPasskey") : t("account.totpResetReviewNote")}</p>
+      <Codes request={{ action: "totp.reset" }} value={codes} onChange={setCodes} withTotp={false} />
+      <div className="actions">
+        <button type="button" disabled={!codesReady(codes, false) || busy} onClick={() => void (passkeys > 0 ? withPasskey() : forReview())}>
+          {passkeys > 0 ? t("account.totpResetConfirm") : t("account.totpResetReviewSend")}
+        </button>
+        <button type="button" className="quiet" onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+/** 添加通行密钥；开通了身份验证器的账户还要输入验证器的码 */
+function AddPasskey({ withTotp, onCancel, onDone }: { withTotp: boolean; onCancel(): void; onDone(): void }) {
+  const { t, explain } = useI18n();
+  const [totp, setTotp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const options = await command<Record<string, unknown>>("auth.passkeyRegisterOptions");
+      const response = await startRegistration({ optionsJSON: options as never });
+      await command("auth.passkeyRegister", { response, ...(withTotp ? { totpCode: totp } : {}) });
+      onDone();
+    } catch (e) {
+      setError(e instanceof ApiError ? explain(e) : t("account.passkeyFailed"));
+    } finally {
+      setBusy(false);
     }
   }
   return (
     <div className="stack sub">
-      <p className="small">{t("account.totpResetNote")}</p>
-      <Codes request={{ action: "totp.reset" }} value={codes} onChange={setCodes} withTotp={false} />
+      <p className="small">{t("account.passkeyNote")}</p>
+      {withTotp && (
+        <div style={{ maxWidth: "16rem" }}>
+          <label htmlFor="pk-totp">{t("codes.app")}</label>
+          <input id="pk-totp" inputMode="numeric" dir="ltr" placeholder="000000" value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+        </div>
+      )}
       <div className="actions">
-        <button type="button" disabled={!codesReady(codes, false)} onClick={() => void submit()}>
-          {t("account.totpReset")}
+        <button type="button" disabled={busy || (withTotp && totp.length !== 6)} onClick={() => void create()}>
+          {t("account.passkeyCreate")}
         </button>
         <button type="button" className="quiet" onClick={onCancel}>
           {t("common.cancel")}

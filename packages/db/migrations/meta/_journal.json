@@ -78,6 +78,13 @@
       "when": 1796306277362,
       "tag": "0010_mandate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796308830183,
+      "tag": "0011_totp_reset_reviews",
+      "breakpoints": true
     }
   ]
 }

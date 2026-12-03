@@ -13,6 +13,7 @@
   "dependencies": {
     "@maollar/brand": "workspace:*",
     "@maollar/shared": "workspace:*",
+    "@simplewebauthn/browser": "^13.3.0",
     "@wallet-standard/app": "^1.1.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

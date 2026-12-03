@@ -166,6 +166,7 @@ export async function securityStatus(db: Sql, buyerRef: string, now = new Date()
     antiPhishing: r?.anti_phishing ?? null,
     hold,
     frozen: Boolean(r?.frozen_at),
+    resetReview: await latestResetReview(db, buyerRef).then((x) => (x ? { status: x.status, requestedAt: x.requestedAt, decidedAt: x.decidedAt } : null)),
   };
 }
 
@@ -248,7 +249,10 @@ function describe(action: SensitiveAction, p: { [k: string]: Json }): { en: stri
     case "totp.enable":
       return { en: "Turn on the authenticator for your account", zh: "为账户开通身份验证器" };
     case "totp.reset":
-      return { en: `Remove the authenticator. Exchange will be unavailable for ${HOLD_DAYS} days`, zh: `移除身份验证器，之后 ${HOLD_DAYS} 天内不能兑换` };
+      return {
+        en: `Remove the authenticator (with your passkey, or by asking support to review). Exchange will be unavailable for ${HOLD_DAYS} days afterwards`,
+        zh: `移除身份验证器（用通行密钥确认，或提交人工审核），之后 ${HOLD_DAYS} 天内不能兑换`,
+      };
     case "antiPhishing.set":
       return { en: "Change the anti-phishing code shown in our e-mails", zh: "修改邮件中的防钓鱼码" };
     case "address.bind":
@@ -323,6 +327,11 @@ async function checkActionCode(db: Db, cfg: AuthConfig, buyerRef: string, action
 
 const consumeActionCode = (db: Sql, id: string, now: Date) => db.query("UPDATE action_codes SET consumed_at = $2 WHERE id = $1", [id, now.toISOString()]);
 
+/** 只核对身份验证器（例如开通验证器后再添加通行密钥） */
+export async function requireTotp(db: Db, cfg: AuthConfig, buyerRef: string, totpCode: string, now = new Date()) {
+  await markTotpUsed(db, buyerRef, await checkTotp(db, cfg, buyerRef, totpCode, now, "secret"));
+}
+
 /** 双重验证：先核对两个码，都对了才一起核销 */
 export async function requireDual(
   db: Db,
@@ -350,13 +359,60 @@ export async function totpEnable(db: Db, cfg: AuthConfig, buyerRef: string, inpu
   return { enabled: true };
 }
 
-/** 丢了验证器：只用邮箱验证码移除，之后冷静期内不能兑换 */
-export async function totpReset(db: Db, cfg: AuthConfig, buyerRef: string, emailCode: string, now = new Date()) {
-  const codeId = await checkActionCode(db, cfg, buyerRef, "totp.reset", {}, emailCode, now);
+/** 核对并核销一个邮箱验证码（不需要验证器的操作用） */
+export async function verifyEmailCode(db: Db, cfg: AuthConfig, buyerRef: string, action: SensitiveAction, params: { [k: string]: Json }, code: string, now = new Date()) {
+  await consumeActionCode(db, await checkActionCode(db, cfg, buyerRef, action, params, code, now), now);
+}
+
+/**
+ * 移除身份验证器（docs/07 A31，负责人 2026-12-03）：
+ * - 有通行密钥：邮箱验证码 + 通行密钥确认后由调用方执行；
+ * - 没有通行密钥：只能提交人工审核，管理员核实身份后执行。
+ * 两种方式执行后都进入冷静期，期间不能兑换。
+ */
+export async function applyTotpReset(db: Db, buyerRef: string, reason: "totp.reset" | "totp.reset.review", now = new Date()) {
   const until = new Date(now.getTime() + HOLD_DAYS * 86400_000).toISOString();
-  await upsert(db, buyerRef, { totp_secret: null, totp_pending: null, totp_enabled_at: null, totp_last_step: null, hold_until: until, hold_reason: "totp.reset" }, now);
-  await consumeActionCode(db, codeId, now);
+  await upsert(db, buyerRef, { totp_secret: null, totp_pending: null, totp_enabled_at: null, totp_last_step: null, hold_until: until, hold_reason: reason }, now);
   return { holdUntil: until };
+}
+
+export type ResetReview = { id: string; buyerRef: string; status: "pending" | "approved" | "rejected"; requestedAt: string; decidedAt: string | null; note: string | null };
+const toReview = (r: Record<string, unknown>): ResetReview => ({
+  id: String(r.id),
+  buyerRef: String(r.buyer_ref),
+  status: r.status as ResetReview["status"],
+  requestedAt: iso(r.requested_at),
+  decidedAt: r.decided_at ? iso(r.decided_at) : null,
+  note: (r.note as string | null) ?? null,
+});
+
+export async function latestResetReview(db: Sql, buyerRef: string): Promise<ResetReview | null> {
+  const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM totp_reset_reviews WHERE buyer_ref = $1 ORDER BY requested_at DESC LIMIT 1", [buyerRef]);
+  return rows[0] ? toReview(rows[0]) : null;
+}
+
+export async function requestResetReview(db: Db, buyerRef: string, now = new Date()) {
+  const last = await latestResetReview(db, buyerRef);
+  if (last?.status === "pending") return last;
+  const id = `rvw_${randomToken(12).replace(/[-_]/g, "x")}`;
+  await db.query("INSERT INTO totp_reset_reviews (id, buyer_ref, status, requested_at) VALUES ($1, $2, 'pending', $3)", [id, buyerRef, now.toISOString()]);
+  return (await latestResetReview(db, buyerRef))!;
+}
+
+export async function pendingResetReviews(db: Sql) {
+  const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM totp_reset_reviews WHERE status = 'pending' ORDER BY requested_at");
+  return rows.map(toReview);
+}
+
+export async function decideResetReview(db: Db, input: { id: string; decision: "approve" | "reject"; adminId: string; note?: string | undefined }, now = new Date()) {
+  const { rows } = await db.query<Record<string, unknown>>(
+    `UPDATE totp_reset_reviews SET status = $2, decided_at = $3, decided_by = $4, note = $5 WHERE id = $1 AND status = 'pending' RETURNING *`,
+    [input.id, input.decision === "approve" ? "approved" : "rejected", now.toISOString(), input.adminId, input.note ?? null],
+  );
+  if (!rows[0]) throw new ApiError(409, "INVALID_STATE", "this review was already decided or does not exist");
+  const review = toReview(rows[0]);
+  const hold = input.decision === "approve" ? await applyTotpReset(db, review.buyerRef, "totp.reset.review", now) : null;
+  return { review, holdUntil: hold?.holdUntil ?? null };
 }
 
 export async function setAntiPhishing(db: Db, cfg: AuthConfig, buyerRef: string, input: { code: string; totpCode?: string | undefined; emailCode: string }, now = new Date()) {

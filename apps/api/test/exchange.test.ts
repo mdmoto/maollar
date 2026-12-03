@@ -69,6 +69,27 @@ async function wallet() {
   };
 }
 
+const b64u = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+
+/** 在数据库里登记一把 Ed25519 通行密钥，并能像真的设备一样签名（WebAuthn 断言） */
+async function addPasskey() {
+  const keys = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
+  const x = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
+  const cose = new Uint8Array([0xa4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20, ...x]);
+  const id = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  await db.query("INSERT INTO passkeys (credential_id, email, public_key, counter, transports, created_at) VALUES ($1, $2, $3, 0, '[]'::jsonb, now())", [id, EMAIL, b64u(cose)]);
+  return {
+    async sign(challenge: string) {
+      const clientData = new TextEncoder().encode(JSON.stringify({ type: "webauthn.get", challenge, origin: "http://localhost:5173", crossOrigin: false }));
+      const rpHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("localhost")));
+      const authData = new Uint8Array([...rpHash, 0x05, 0, 0, 0, 1]);
+      const cdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientData));
+      const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", keys.privateKey, new Uint8Array([...authData, ...cdHash])));
+      return { id, rawId: id, type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: b64u(clientData), authenticatorData: b64u(authData), signature: b64u(sig) } };
+    },
+  };
+}
+
 async function enter() {
   const t = await call(me, "exchange.ticket");
   const e = await call(me, "exchange.enter", { ticket: t.body.ticket });
@@ -183,15 +204,42 @@ describe("exchange", () => {
     expect((await call(me, "security.status", {}, "GET")).body.frozen).toBe(false);
   });
 
-  it("puts the account on hold after the authenticator is removed", async () => {
+  it("removes a lost authenticator only with a passkey, or after an admin review", async () => {
     await enter();
     await enableTotp();
+    // 没有通行密钥：不能直接移除，只能申请人工审核
     tick(61);
     await call(me, "security.sendCode", { action: "totp.reset" });
-    const r = await call(me, "security.totpReset", { emailCode: lastCode() });
-    expect(new Date(r.body.holdUntil).getTime() - Date.now()).toBeGreaterThan(6.9 * 86400_000);
-    const s = await call(me, "security.status", {}, "GET");
-    expect(s.body).toMatchObject({ totpEnabled: false, hold: { reason: "totp.reset" } });
+    const code = lastCode();
+    expect((await call(me, "security.passkeyOptions", { purpose: "totp.reset" })).body.error.code).toBe("PASSKEY_REQUIRED");
+    const review = await call(me, "security.totpResetReview", { emailCode: code });
+    expect(review.body.status).toBe("pending");
+    expect((await call(me, "security.status", {}, "GET")).body).toMatchObject({ totpEnabled: true, passkeys: 0, resetReview: { status: "pending" } });
+    expect((await call(me, "security.resetReviews", {}, "GET")).status).toBe(403);
+    const list = await call(admin, "security.resetReviews", {}, "GET");
+    expect(list.body.items[0]).toMatchObject({ id: review.body.id, buyerRef: BUYER, email: null });
+    const ok = await call(admin, "security.decideReset", { id: review.body.id, decision: "approve", note: "confirmed by order history" });
+    expect(new Date(ok.body.holdUntil).getTime() - Date.now()).toBeGreaterThan(6.9 * 86400_000);
+    expect((await call(me, "security.status", {}, "GET")).body).toMatchObject({ totpEnabled: false, hold: { reason: "totp.reset.review" }, resetReview: { status: "approved" } });
+    expect((await call(admin, "security.decideReset", { id: review.body.id, decision: "reject" })).body.error.code).toBe("INVALID_STATE");
+  });
+
+  it("removes the authenticator at once with a passkey assertion", async () => {
+    await enter();
+    await enableTotp();
+    // 开通验证器后，添加通行密钥必须带验证器的码（防止拿到邮箱的人先加自己的通行密钥）
+    expect((await call(me, "auth.passkeyRegister", { response: { id: "x" } })).body.error.code).toBe("TOTP_REQUIRED");
+    const cred = await addPasskey();
+    tick(61);
+    await call(me, "security.sendCode", { action: "totp.reset" });
+    const code = lastCode();
+    // 有通行密钥就不走人工审核
+    expect((await call(me, "security.totpResetReview", { emailCode: code })).body.error.code).toBe("USE_PASSKEY");
+    const options = (await call(me, "security.passkeyOptions", { purpose: "totp.reset" })).body;
+    expect(options.userVerification).toBe("required");
+    const r = await call(me, "security.totpReset", { emailCode: code, passkey: await cred.sign(options.challenge) });
+    expect(r.status).toBe(200);
+    expect((await call(me, "security.status", {}, "GET")).body).toMatchObject({ totpEnabled: false, hold: { reason: "totp.reset" } });
   });
 
   it("never lets an agent or another buyer use the exchange", async () => {

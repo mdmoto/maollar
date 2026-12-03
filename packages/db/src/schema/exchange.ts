@@ -156,3 +156,19 @@ export const anchorAttempts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.network, t.treeSize, t.attempt] })],
 );
+
+/** 没有通行密钥的买家申请移除身份验证器：由管理员人工审核（docs/07 A31） */
+export const totpResetReviews = pgTable(
+  "totp_reset_reviews",
+  {
+    id: text("id").primaryKey(),
+    buyerRef: text("buyer_ref").notNull(),
+    /** pending | approved | rejected */
+    status: text("status").notNull(),
+    requestedAt: ts("requested_at").notNull(),
+    decidedAt: ts("decided_at"),
+    decidedBy: text("decided_by"),
+    note: text("note"),
+  },
+  (t) => [index("totp_reset_reviews_status").on(t.status, t.requestedAt), index("totp_reset_reviews_buyer").on(t.buyerRef)],
+);
