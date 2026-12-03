@@ -2,6 +2,8 @@
  * 买家端文案：英语为准，泰语、阿拉伯语由开发者翻译，上线前需请母语者审校（docs/07 B35）。
  * 对外表述遵守 docs/04：只讲事实和规则，不讲升值、收益、回购。
  */
+import { accountAr, accountEn, accountTh } from "./messages-account";
+
 export const en = {
   "lang.name": "English",
   "nav.search": "Search factory-direct goods",
@@ -245,6 +247,7 @@ export const en = {
   "error.generic": "Something went wrong ({code}). Try again.",
   "loading": "Loading…",
   "back": "Back",
+  ...accountEn,
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -493,6 +496,7 @@ export const th: Messages = {
   "error.generic": "เกิดข้อผิดพลาด ({code}) กรุณาลองใหม่",
   "loading": "กำลังโหลด…",
   "back": "กลับ",
+  ...accountTh,
 };
 
 export const ar: Messages = {
@@ -738,4 +742,5 @@ export const ar: Messages = {
   "error.generic": "حدث خطأ ({code}). حاول مجددًا.",
   "loading": "جارٍ التحميل…",
   "back": "رجوع",
+  ...accountAr,
 };

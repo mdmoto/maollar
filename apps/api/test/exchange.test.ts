@@ -140,7 +140,7 @@ describe("exchange", () => {
     // 兑换：邮件写明数量和地址尾号；验证码只对这一笔有效
     tick();
     await call(me, "security.sendCode", { action: "exchange", entry, amount: "100" });
-    expect(outbox.at(-1)!.text).toContain("Exchange 100.00000000 Maocoin");
+    expect(outbox.at(-1)!.text).toContain("Exchange 100 Maocoin");
     const exCode = lastCode();
     const wrongAmount = await call(me, "exchange.request", { entry, amount: "200", totpCode: await totp(), emailCode: exCode });
     expect(wrongAmount.body.error.code).toBe("INVALID_EMAIL_CODE");

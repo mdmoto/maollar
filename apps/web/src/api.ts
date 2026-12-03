@@ -126,3 +126,36 @@ export type Order = {
   shipTo: Address | null;
   placedAt: string;
 };
+
+// ---------- 账户安全与兑换（docs/06 §13） ----------
+export type Security = { totpEnabled: boolean; antiPhishing: string | null; hold: { until: string; reason: string } | null; frozen: boolean };
+export type MaocoinBalance = { available: string; frozen: string; exchanging: string };
+export type ExchangeRow = {
+  exchangeId: string;
+  amount: string;
+  address: string;
+  status: "requested" | "settled" | "failed";
+  requestedAt: string;
+  resolvedAt: string | null;
+  txSignature: string | null;
+  reason: string | null;
+};
+export type Payout = { address: string; wallet: string; boundAt: string; pending: { address: string; wallet: string; effectiveAt: string } | null } | null;
+export type ExchangeStatus = {
+  network: string;
+  mint: string | null;
+  balance: MaocoinBalance;
+  security: Security;
+  payout: Payout;
+  limits: { minimum: string; perTx: string; perUserDay: string; platformDay: string };
+  usedToday: string;
+  paused: { paused: boolean; reason: string | null };
+  addressChangeDays: number;
+  exchanges: ExchangeRow[];
+};
+export type SensitiveAction =
+  | { action: "totp.enable" }
+  | { action: "totp.reset" }
+  | { action: "antiPhishing.set"; code: string }
+  | { action: "address.bind" | "address.change"; entry: string; address: string }
+  | { action: "exchange"; entry: string; amount: string };

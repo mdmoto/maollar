@@ -69,7 +69,7 @@ const services: Services = {
   fx: async (c) => (c === "CNY" ? { usdRate: "0.13812345", source: "dev", at: new Date().toISOString() } : null),
   mailer: {
     async send(m) {
-      const code = /(\d{6})/.exec(m.text)?.[1] ?? "";
+      const code = (/code is (\d{6})/.exec(m.text) ?? /(\d{6})/.exec(m.text))?.[1] ?? "";
       lastCodes.set(m.to, code);
       lastMails.set(m.to, `${m.subject}\n\n${m.text}`);
       console.log(`[dev mail] ${m.to}: ${code}`);
@@ -109,7 +109,7 @@ const services: Services = {
   auth: {
     rpId: "localhost",
     rpName: "MaoMall dev",
-    origins: ["http://localhost:5173", "http://localhost:4173", "http://127.0.0.1:5173", "http://localhost:5174", "http://localhost:4174", "http://localhost:5175", "http://localhost:4175"],
+    origins: ["http://localhost:5173", "http://localhost:4173", "http://127.0.0.1:5173", "http://localhost:5174", "http://localhost:4174", "http://localhost:5175", "http://localhost:4175", "http://localhost:5176", "http://localhost:4176"],
     admins: { "admin@maollar.dev": "admin" },
     pepper: "dev-only-pepper",
     sessionDays: 30,

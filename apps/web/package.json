@@ -12,11 +12,15 @@
   },
   "dependencies": {
     "@maollar/brand": "workspace:*",
+    "@maollar/shared": "workspace:*",
+    "@wallet-standard/app": "^1.1.1",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.7"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",

@@ -1357,3 +1357,260 @@ li.mandate {
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
 }
+
+/* ---------- 账户、安全设置与兑换（docs/06 §13） ---------- */
+.account-page,
+.exchange-page,
+.entry-only {
+  max-width: 44rem;
+  display: grid;
+  gap: 1.5rem;
+}
+.entry-only {
+  margin: 2rem auto;
+}
+.panel {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: clamp(1rem, 0.7rem + 1.2vw, 1.75rem);
+  display: grid;
+  gap: 1rem;
+}
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  margin: 0;
+}
+.figures dt {
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+.figures dd {
+  margin: 0;
+  font-size: var(--t-l);
+  font-weight: var(--w-medium);
+}
+.figures dd.big {
+  font-size: var(--t-xxl);
+  font-weight: var(--w-bold);
+  line-height: 1.1;
+}
+.exchange-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--rule-soft);
+}
+.exchange-entry p {
+  flex: 1 1 16rem;
+}
+.setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--rule-soft);
+}
+.sub {
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--rule);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+/* 唯一醒目的元素：像盖章一样的"我们永远不会要你做的事" */
+.rule {
+  font-size: var(--t-s);
+  font-weight: var(--w-medium);
+  color: var(--seal);
+  border: 1.5px solid var(--seal);
+  border-radius: var(--radius-s);
+  padding: 0.7rem 0.9rem;
+  background: color-mix(in srgb, var(--seal) 4%, var(--sheet));
+}
+.codes {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  align-items: start;
+}
+.codes input,
+#amount {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+.code-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.code-row input {
+  flex: 1;
+  min-width: 0;
+}
+.code-row button {
+  flex: none;
+}
+.steps-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 0.9rem;
+}
+.steps-list > li::marker {
+  font-weight: var(--w-bold);
+  color: var(--kraft);
+}
+.qr {
+  width: 11rem;
+  margin-block: 0.5rem;
+  padding: 0.4rem;
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+}
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.secret,
+.wallet-address {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--t-s);
+  overflow-wrap: anywhere;
+}
+.wallet-address {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+  padding: 0.6rem 0.75rem;
+}
+.exchange-head {
+  display: grid;
+  gap: 0.5rem;
+}
+.exchange-head .lede {
+  color: var(--ink-soft);
+  max-width: 38rem;
+}
+.demo-flag {
+  justify-self: start;
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: #7a5a33;
+  background: var(--warn-wash);
+  border: 1px solid var(--kraft);
+  border-radius: 1rem;
+  padding: 0.15rem 0.7rem;
+}
+/* 三步：只有当前一步展开，前面的标为已完成 */
+.ex-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  display: grid;
+  gap: 0;
+}
+.ex-steps > li {
+  counter-increment: step;
+  position: relative;
+  padding-inline-start: 3rem;
+  padding-block: 0 1.75rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.ex-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: -0.1rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: var(--w-bold);
+  font-size: var(--t-s);
+  border: 1.5px solid var(--rule);
+  color: var(--ink-faint);
+  background: var(--paper);
+}
+.ex-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(1rem - 0.75px);
+  inset-block: 2.1rem 0.3rem;
+  border-inline-start: 1.5px solid var(--rule);
+}
+.ex-steps > li.current::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.ex-steps > li.done::before {
+  content: "✓";
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.ex-steps > li.later h2 {
+  color: var(--ink-faint);
+}
+.ex-steps h2 {
+  font-size: var(--t-l);
+}
+.wallet-guide {
+  display: grid;
+  gap: 0.9rem;
+}
+.wallet-guide h3 {
+  font-size: var(--t-m);
+}
+.wallet-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  display: grid;
+  gap: 0.25rem;
+  max-width: 22rem;
+}
+.wallet-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.3rem;
+  border-block-end: 1px dashed var(--rule);
+}
+.wallet-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.wallet-buttons img {
+  border-radius: 4px;
+}
+.ex-history {
+  display: grid;
+  gap: 0.6rem;
+}
+.ex-history table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ex-history td {
+  padding: 0.6rem 0.5rem 0.6rem 0;
+  border-block-end: 1px solid var(--rule-soft);
+  text-align: start;
+}
+.status.cancelled {
+  border-color: var(--ink-faint);
+  color: var(--ink-soft);
+}

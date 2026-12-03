@@ -243,6 +243,7 @@ const codeHash = (cfg: AuthConfig, buyerRef: string, code: string) => sha256Hex(
 /** 邮件里写明的操作内容 */
 function describe(action: SensitiveAction, p: { [k: string]: Json }): { en: string; zh: string } {
   const tail = (a: unknown) => (typeof a === "string" ? `…${a.slice(-4)}` : "");
+  const amount = String(p.amount ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
   switch (action) {
     case "totp.enable":
       return { en: "Turn on the authenticator for your account", zh: "为账户开通身份验证器" };
@@ -259,8 +260,8 @@ function describe(action: SensitiveAction, p: { [k: string]: Json }): { en: stri
       };
     case "exchange":
       return {
-        en: `Exchange ${String(p.amount)} Maocoin for MAO, sent to your payout address ending ${tail(p.address)}`,
-        zh: `兑换 ${String(p.amount)} Maocoin 为 MAO，发往你尾号 ${tail(p.address)} 的收币地址`,
+        en: `Exchange ${amount} Maocoin for MAO, sent to your payout address ending ${tail(p.address)}`,
+        zh: `兑换 ${amount} Maocoin 为 MAO，发往你尾号 ${tail(p.address)} 的收币地址`,
       };
   }
 }

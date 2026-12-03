@@ -10,10 +10,11 @@ AI 原生的跨境零利润商城：中国供应商自助上架，海外买家�
 | --- | --- |
 | `docs/` | 理念、已确认决策、架构、账本规则、对外表述边界、路线图 |
 | `apps/api` | 边缘接口（Cloudflare Workers + Hono），买家端、供应商端、后台、AI 共用 |
-| `apps/web` | 买家端（网页 + H5，英语/泰语/阿拉伯语，后续打包 App） |
+| `apps/web` | 买家端（网页 + H5，英语/泰语/阿拉伯语，后续打包 App）；账户里的 Maocoin 兑换入口、身份验证器、防钓鱼码 |
 | `apps/supplier` | 供应商端 |
 | `apps/admin` | 平台后台：审核、退款、应付、公开账本、邀请商家 |
-| `apps/transparency` | 透明度站与兑换 |
+| `apps/transparency` | 公开账本（透明度站）：资金、平台利润恒为 0、Maocoin 发行与兑换、链上对账，公开只读 |
+| `apps/signer` | 兑换签名服务：独立部署，唯一持有热钱包私钥；只发放账本已预留的兑换，对账不平自动暂停（目前只支持 Devnet） |
 | `packages/domain` | 供应商入驻、商品上架（AI 做事、人确认属实）、视图投影、公开目录与 JSON-LD |
 | `packages/core` | 内核：事件存储、复式记账与记账规则、独立审计、签名树头 |
 | `packages/db` | Postgres 表结构（Drizzle）、只追加触发器、迁移脚本 |

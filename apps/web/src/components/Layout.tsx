@@ -34,7 +34,7 @@ function SearchBox() {
 
 export function Layout() {
   const { t, lang, setLang, market, setMarket } = useI18n();
-  const { me, signOut } = useSession();
+  const { me } = useSession();
   const { count } = useCart();
   const { pathname } = useLocation();
   useEffect(() => {
@@ -84,9 +84,7 @@ export function Layout() {
             {me ? (
               <>
                 <Link to="/orders">{t("nav.orders")}</Link>
-                <button type="button" className="link" onClick={() => void signOut()}>
-                  {t("nav.signOut")}
-                </button>
+                <Link to="/account">{t("nav.account")}</Link>
               </>
             ) : (
               <Link to="/signin">{t("nav.signIn")}</Link>

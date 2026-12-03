@@ -539,6 +539,8 @@ export const transparencySummary = defineOperation({
         .nullable(),
     }),
     log: z.object({ size: z.number().int(), rootHash: z.string().nullable(), signedAt: z.string().nullable() }),
+    /** 是否显示二级市场价格（开关，docs/06 §13.6）；开着但暂无行情时 price 为 null */
+    priceShown: z.boolean(),
     price: z.object({ priceUsd: z.string(), source: z.string(), url: z.string().nullable(), at: z.string(), demo: z.boolean() }).nullable(),
   }),
   async handler(_input, ctx) {
@@ -597,6 +599,7 @@ export const transparencySummary = defineOperation({
           : null,
       },
       log: { size: await logSize(db), rootHash: head?.rootHash ?? null, signedAt: head?.timestamp ?? null },
+      priceShown: ctx.services.price.enabled,
       price,
     };
   },
