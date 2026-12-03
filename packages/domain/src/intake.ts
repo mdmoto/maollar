@@ -3,7 +3,7 @@ import { canonicalJson } from "@maollar/shared";
 import { z } from "zod";
 import { DomainError, eventInput, localized, requireSupplier } from "./common.js";
 import type { DomainKernel } from "./kernel.js";
-import { checkFact, FACT_KEYS, fact, getProduct, PRODUCT_STREAM, productCommands, requiredFactsFor, type FxProvider } from "./product.js";
+import { checkFact, FACT_KEYS, fact, factShape, getProduct, PRODUCT_STREAM, productCommands, requiredFactsFor, type FxProvider } from "./product.js";
 import { getSupplier } from "./supplier.js";
 
 /**
@@ -42,7 +42,7 @@ export const extractionSchema = z.object({
     .array(
       z.object({
         attributes: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]*$/), z.string().min(1).max(100)),
-        facts: z.array(fact.innerType().omit({ provenance: true }).superRefine(checkFact)).max(100),
+        facts: z.array(factShape.omit({ provenance: true }).superRefine(checkFact)).max(100),
         cost: z
           .object({
             currency: z.string().length(3),

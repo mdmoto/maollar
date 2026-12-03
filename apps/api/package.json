@@ -17,17 +17,17 @@
     "@simplewebauthn/server": "^13.3.3",
     "hono": "^4.6.0",
     "postgres": "^3.4.10",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
     "@electric-sql/pglite": "^0.6.1",
     "@hono/node-server": "^2.1.11",
     "@maollar/db": "workspace:*",
+    "@maollar/signer": "workspace:*",
     "@types/node": "^22",
     "tsx": "^4.23.15",
     "vitest": "^3.2.0",
-    "wrangler": "^4.0.0",
-    "@maollar/signer": "workspace:*"
+    "wrangler": "^4.0.0"
   }
 }

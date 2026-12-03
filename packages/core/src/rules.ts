@@ -63,7 +63,10 @@ function payableItem<K extends z.ZodRawShape>(key: K) {
   return z
     .object({ ...key, amountUsd: usd, currency: z.enum(["USD", "CNY"]).optional(), amount: usd.optional() })
     .strict()
-    .refine((x) => (x.currency ?? "USD") === "USD" || x.amount !== undefined, "amount is required for CNY payables");
+    .refine((x) => {
+      const y = x as { currency?: string; amount?: string };
+      return (y.currency ?? "USD") === "USD" || y.amount !== undefined;
+    }, "amount is required for CNY payables");
 }
 
 type Payee = { account: (currency: "USD" | "CNY") => string; amountUsd: string; currency?: "USD" | "CNY" | undefined; amount?: string | undefined };

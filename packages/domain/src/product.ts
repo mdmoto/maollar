@@ -89,7 +89,8 @@ export function checkFact(f: { key: string; unit?: string | undefined }, ctx: z.
   }
 }
 
-export const fact = z
+/** 不带校验的基础结构（zod 4 里带 refine 的对象不能再 omit/pick） */
+export const factShape = z
   .object({
     key: z.string().regex(/^(schema|gs1|x):[A-Za-z][A-Za-z0-9]*$/),
     value: z.union([z.string().min(1).max(500), localized(500)]),
@@ -98,8 +99,8 @@ export const fact = z
     /** 0–100 */
     confidence: z.number().int().min(0).max(100).optional(),
   })
-  .strict()
-  .superRefine(checkFact);
+  .strict();
+export const fact = factShape.superRefine(checkFact);
 export type Fact = z.infer<typeof fact>;
 
 const details = {

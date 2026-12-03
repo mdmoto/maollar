@@ -43,7 +43,7 @@ export const supplierEvents = {
       city: z.string().min(1).max(50),
       categories: z.array(z.string().regex(/^[a-z0-9]+(\.[a-z0-9-]+)*$/)).max(20),
       description: z.string().max(4000).optional(),
-      provenance: z.record(z.enum(profileFields), provenanceLevel),
+      provenance: z.partialRecord(z.enum(profileFields), provenanceLevel),
     })
     .strict(),
   SupplierDocumentAdded: z
