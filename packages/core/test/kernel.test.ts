@@ -140,49 +140,85 @@ describe("posting rules", () => {
     await expectCode(commit(db, order("o1", 2, "DeliveryConfirmed", {})), "ALREADY_DELIVERED");
   });
 
-  it("handles a partial refund before delivery: proportional reversal, re-frozen reward, GMV deficit", async () => {
-    await commit(db, capture("o1", "11.77"));
-    const r = await commit(db, order("o1", 1, "PaymentRefunded", { amountUsd: "5.885" }));
-    expect(r.transfers.map((t) => [t.code, formatAmount(t.amount)])).toEqual([
-      ["refund.payable", "5.00000000"],
-      ["refund.fund", "0.58850000"],
-      ["refund.ops", "0.19300000"],
-      ["refund.subsidy", "0.10350000"], // 手续费不退回，经营预算不足部分由发起方补贴
-      ["refund", "5.88500000"],
-      ["refund.void", "11770.00000000"],
-      ["refund.rereserve", "5885.00000000"],
-    ]);
-    expect((await bal(acct.available("b1"))).pending).toBe("5885.00000000");
-    await expectCode(commit(db, order("o1", 2, "PaymentRefunded", { amountUsd: "6.00" })), "REFUND_EXCEEDS_CAPTURE");
+  const refund = (orderId: string, version: number, amountUsd: string, liability: string, extra: Record<string, unknown> = {}) =>
+    commit(db, order(orderId, version, "PaymentRefunded", { amountUsd, liability, ...extra }));
+  const show = (r: { transfers: { code: string; amount: bigint }[] }) => r.transfers.map((t) => [t.code, formatAmount(t.amount)]);
 
-    // 下一笔 Capture 先填缺口，进度不前进
-    await commit(db, capture("o2", "11.77"));
-    const report = await verifyLog(db);
-    expect(report.gmv).toEqual({ progress: "17.65500000", deficit: "0.00000000" });
-    expect(report.ok).toBe(true);
+  it("buyer at fault: buyer loses the 15%, fund and budget keep their share, reward still paid", async () => {
+    await commit(db, capture("o1", "11.77"));
+    const r = await refund("o1", 1, "11.77", "buyer");
+    expect(show(r)).toEqual([
+      ["refund.payable", "10.00000000"],
+      ["refund.ops", "0.19300000"], // 不退的手续费由经营预算承担
+      ["refund.subsidy", "0.20700000"], // 经营预算不足部分由发起方补贴
+      ["refund", "10.40000000"], // 11.77 − 基金 1.177 − 经营预算 0.193
+      ["refund.release", "11770.00000000"], // 奖励照发
+    ]);
+    expect((await bal(acct.fund)).posted).toBe("1.17700000");
+    expect((await bal(acct.available("b1"))).spendable).toBe("11770.00000000");
+    await expectCode(refund("o1", 2, "0.01", "buyer"), "REFUND_EXCEEDS_CAPTURE");
   });
 
-  it("claws back after delivery and records a debt that later rewards repay", async () => {
+  it("supplier at fault or unconditional promise: buyer refunded in full, 15% taken from the supplier", async () => {
+    for (const [id, extra] of [["o1", { liability: "supplier" }], ["o2", { liability: "buyer", unconditionalPromise: true }]] as const) {
+      await commit(db, capture(id, "11.77"));
+      const r = await commit(db, order(id, 1, "PaymentRefunded", { amountUsd: "11.77", ...extra }));
+      expect(show(r).slice(0, 2)).toEqual([
+        ["refund.payable", "10.00000000"],
+        ["refund.penalty", "1.37000000"],
+      ]);
+      expect(show(r)).toContainEqual(["refund", "11.77000000"]);
+    }
+    expect((await bal(acct.payable("s1"))).posted).toBe("-2.74000000"); // 从后续结算中扣回
+  });
+
+  it("platform at fault: buyer refunded in full, the operating budget pays", async () => {
+    await commit(db, capture("o1", "11.77"));
+    const r = await refund("o1", 1, "11.77", "platform");
+    expect(show(r)).toEqual([
+      ["refund.payable", "10.00000000"],
+      ["refund.ops", "0.19300000"],
+      ["refund.subsidy", "1.57700000"],
+      ["refund", "11.77000000"],
+      ["refund.release", "11770.00000000"],
+    ]);
+  });
+
+  it("partial refunds keep the reward frozen until delivery and never create a GMV deficit", async () => {
+    await commit(db, capture("o1", "11.77"));
+    const r = await refund("o1", 1, "5.885", "buyer");
+    expect(show(r)).toEqual([
+      ["refund.payable", "5.00000000"],
+      ["refund.ops", "0.19300000"],
+      ["refund.subsidy", "0.00700000"],
+      ["refund", "5.20000000"],
+    ]);
+    expect((await bal(acct.available("b1"))).pending).toBe("11770.00000000");
+    await commit(db, order("o1", 2, "DeliveryConfirmed", {}));
+    expect((await bal(acct.available("b1"))).spendable).toBe("11770.00000000");
+    await commit(db, capture("o2", "11.77"));
+    const report = await verifyLog(db);
+    expect(report.gmv).toEqual({ progress: "23.54000000", deficit: "0.00000000" });
+    expect(report.problems).toEqual([]);
+  });
+
+  it("requires the liable supplier when an order has several", async () => {
+    await commit(db, capture("o1", "30.00", { payables: [{ supplierId: "s1", amountUsd: "10.00" }, { supplierId: "s2", amountUsd: "10.00" }] }));
+    await expectCode(refund("o1", 1, "30.00", "supplier"), "INVALID_EVENT");
+    const r = await refund("o1", 1, "30.00", "supplier", { supplierId: "s2" });
+    expect(r.transfers.find((t) => t.code === "refund.penalty")?.debit).toBe(acct.payable("s2"));
+  });
+
+  it("lets a buyer exchange Maocoin for on-chain MAO in two steps", async () => {
     await commit(db, capture("o1", "11.77"));
     await commit(db, order("o1", 1, "DeliveryConfirmed", {}));
-    // 买家把 10000 Maocoin 申请兑换为链上 MAO（预留中）
     const ex = (type: string, version: number, pub: Record<string, unknown>) =>
       commit(db, { streamType: "exchange", streamId: "x1", expectedVersion: version, type, public: { exchangeId: "x1", ...pub } as AppendInput["public"], actor: system });
+    await expectCode(ex("MaocoinExchangeRequested", 0, { buyerRef: "b1", amount: "20000" }), "INSUFFICIENT_BALANCE");
     await ex("MaocoinExchangeRequested", 0, { buyerRef: "b1", amount: "10000" });
     expect((await bal(acct.available("b1"))).spendable).toBe("1770.00000000");
-
-    const r = await commit(db, order("o1", 2, "PaymentRefunded", { amountUsd: "11.77" }));
-    expect(r.transfers.filter((t) => t.asset === "MAOCOIN").map((t) => [t.code, formatAmount(t.amount)])).toEqual([
-      ["refund.clawback", "1770.00000000"],
-      ["refund.debt", "10000.00000000"],
-    ]);
-    expect((await bal(acct.debt("b1"))).posted).toBe("-10000.00000000");
-    await ex("MaocoinExchangeSettled", 1, { txSignature: "devnet-sig" });
-
-    await commit(db, capture("o2", "11.77"));
-    await commit(db, order("o2", 1, "DeliveryConfirmed", {}));
-    expect((await bal(acct.debt("b1"))).posted).toBe("0.00000000");
-    expect((await bal(acct.available("b1"))).spendable).toBe("1770.00000000");
+    await ex("MaocoinExchangeFailed", 1, { reason: "rpc timeout" });
+    expect((await bal(acct.available("b1"))).spendable).toBe("11770.00000000");
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 
@@ -222,10 +258,10 @@ describe("posting rules", () => {
 describe("audit and transparency", () => {
   async function scenario() {
     await commit(db, capture("o1", "11.77"));
-    await commit(db, order("o1", 1, "PaymentRefunded", { amountUsd: "1.00" }));
+    await commit(db, order("o1", 1, "PaymentRefunded", { amountUsd: "1.00", liability: "buyer" }));
     await commit(db, order("o1", 2, "DeliveryConfirmed", {}));
     await commit(db, capture("o2", "250.00", { payables: [{ supplierId: "s2", amountUsd: "200.00" }] }));
-    await commit(db, order("o2", 1, "PaymentRefunded", { amountUsd: "250.00" }));
+    await commit(db, order("o2", 1, "PaymentRefunded", { amountUsd: "250.00", liability: "supplier" }));
   }
 
   it("re-derives every transfer and balance from the public events", async () => {

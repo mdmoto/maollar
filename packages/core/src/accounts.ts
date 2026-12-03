@@ -13,7 +13,6 @@ const PATTERNS: Array<[RegExp, Omit<AccountPolicy, "asset">]> = [
   [/^MAOCOIN:external:(mint|onchain)$/, { noNegative: false, locked: false }],
   [/^MAOCOIN:issuance:tier:\d+$/, { noNegative: true, locked: false }],
   [/^MAOCOIN:buyer:[A-Za-z0-9_-]+:available$/, { noNegative: true, locked: false }],
-  [/^MAOCOIN:buyer:[A-Za-z0-9_-]+:debt$/, { noNegative: false, locked: false }],
 ];
 
 export function accountPolicy(code: string): AccountPolicy {
@@ -38,5 +37,4 @@ export const acct = {
   onchain: "MAOCOIN:external:onchain",
   pool: (tier: number) => `MAOCOIN:issuance:tier:${tier}`,
   available: (buyerRef: string) => `MAOCOIN:buyer:${buyerRef}:available`,
-  debt: (buyerRef: string) => `MAOCOIN:buyer:${buyerRef}:debt`,
 };

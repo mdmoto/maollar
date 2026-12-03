@@ -1,6 +1,5 @@
 import {
   allocateFund,
-  applyReversal,
   formatAmount,
   MAO_PER_TIER,
   parseAmount,
@@ -12,7 +11,7 @@ import { z } from "zod";
 import { acct } from "./accounts.js";
 import { KernelError } from "./errors.js";
 import type { StoredEvent } from "./events.js";
-import { posted, spendable, type Balance, type Transfer, type TransferSpec } from "./ledger.js";
+import { spendable, type Balance, type Transfer, type TransferSpec } from "./ledger.js";
 
 /**
  * 记账规则（借鉴 Formance 的声明式记账）：每类资金事件一个规则，
@@ -152,23 +151,15 @@ const delivery: Rule<z.infer<typeof deliveryConfirmed>> = {
   schema: deliveryConfirmed,
   async apply(_event, p, ctx) {
     const prior = await ctx.orderEvents(p.orderId);
-    const cap = prior.find((e) => e.type === "PaymentCaptured");
-    if (!cap) throw new KernelError("NOT_CAPTURED", `order ${p.orderId} has no capture`);
+    if (!prior.some((e) => e.type === "PaymentCaptured")) {
+      throw new KernelError("NOT_CAPTURED", `order ${p.orderId} has no capture`);
+    }
     if (prior.some((e) => e.type === "DeliveryConfirmed")) {
       throw new KernelError("ALREADY_DELIVERED", `order ${p.orderId} already delivered`);
     }
-    const buyerRef = String(cap.public.buyerRef);
     const t: TransferSpec[] = [];
-    let released = 0n;
     for (const x of await openRewards(ctx, p.orderId)) {
       t.push({ kind: "post", pendingId: x.id, code: "delivery.release", ref: p.orderId });
-      released += x.amount;
-    }
-    // 收货后退款形成的债务，由后续奖励优先偿还
-    const owed = -posted(await ctx.balance(acct.debt(buyerRef)));
-    const repay = min(owed > 0n ? owed : 0n, released);
-    if (repay > 0n) {
-      t.push({ kind: "single", debit: acct.available(buyerRef), credit: acct.debt(buyerRef), amount: repay, code: "debt.repay", ref: p.orderId });
     }
     return { transfers: t };
   },
@@ -184,9 +175,26 @@ async function openRewards(ctx: RuleContext, orderId: string) {
 
 // ---------- PaymentRefunded / ChargebackRecorded ----------
 
+/**
+ * 退款惩罚规则（负责人 2026-12-03 确定）：
+ * - 有交易就收款：基金和经营预算在 Capture 时分得的部分（约 15%）不退回；退款不形成 GMV 缺口，不影响发行进度。
+ * - 平台判定责任方，这 15% 由责任方全额承担：
+ *   buyer    买家责任：买家拿回退款额减去这 15%；
+ *   supplier 商家责任：买家全额退款，15% 从商家应付款中扣；
+ *   platform 平台责任：买家全额退款，15% 由经营预算承担。
+ * - 商家承诺无条件退款的，买家责任按商家责任处理。
+ * - 支付渠道不退的手续费由经营预算承担，不足部分由发起方补贴。
+ * - Maocoin 奖励照发，不扣回；整单退完且未确认收货的，冻结的奖励在退款时解冻。
+ */
 export const paymentReversed = z.object({
   orderId: ref,
+  /** 退款对应的订单金额（按 Capture 的比例拆分） */
   amountUsd: usd,
+  liability: z.enum(["buyer", "supplier", "platform"]),
+  /** 商家承诺无条件退款 */
+  unconditionalPromise: z.boolean().optional(),
+  /** 责任商家；订单只有一个商家时可省略 */
+  supplierId: ref.optional(),
   reason: z.string().max(200).optional(),
 });
 
@@ -207,64 +215,56 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
         refundedUsd: formatAmount(before),
       });
     }
+    const payer = p.liability === "buyer" && p.unconditionalPromise ? "supplier" : p.liability;
+    let liableSupplier: string | null = null;
+    if (payer === "supplier") {
+      const ids = [...new Set(c.payables.map((x) => x.supplierId))];
+      liableSupplier = p.supplierId ?? (ids.length === 1 ? ids[0]! : null);
+      if (!liableSupplier || !ids.includes(liableSupplier)) {
+        throw new KernelError("INVALID_EVENT", "supplierId of the liable supplier is required and must be on the order");
+      }
+    }
 
-    const all = await ctx.transfersByRef(p.orderId);
-    const captured = all.filter((x) => x.seq === cap.seq);
+    const captured = (await ctx.transfersByRef(p.orderId)).filter((x) => x.seq === cap.seq);
+    const share = (code: string) => prorate(sum(captured.filter((x) => x.code === code).map((x) => x.amount)), R, A);
+    /** 基金与经营预算在本次退款额中的份额，即约 15% */
+    const retained = share("capture.fund") + share("capture.ops");
+    const toBuyer = payer === "buyer" ? R - retained : R;
+
     const clearing = acct.clearing(c.provider);
     const t: TransferSpec[] = [];
     const single = (debit: string, credit: string, amount: Amount, code: string) => {
       if (amount > 0n) t.push({ kind: "single", debit, credit, amount, code, ref: p.orderId });
     };
 
-    // 资金来源按 Capture 时的分配比例退回；不足部分由经营预算、再由发起方补足
     let raised = 0n;
     for (const x of captured.filter((x) => x.code === "capture.payable")) {
-      const share = prorate(x.amount, R, A);
-      single(x.credit, clearing, share, "refund.payable");
-      raised += share;
+      const s = prorate(x.amount, R, A);
+      single(x.credit, clearing, s, "refund.payable");
+      raised += s;
     }
-    const fundShare = prorate(sum(captured.filter((x) => x.code === "capture.fund").map((x) => x.amount)), R, A);
-    single(acct.fund, clearing, fundShare, "refund.fund");
-    raised += fundShare;
-    const need = R - raised;
+    if (liableSupplier) {
+      single(acct.payable(liableSupplier), clearing, retained, "refund.penalty");
+      raised += retained;
+    }
+    // 其余（不退的手续费、平台责任时的 15%、取整差额）由经营预算承担，不足由发起方补贴
+    const need = toBuyer - raised;
     if (need > 0n) {
       const ops = spendable(await ctx.balance(acct.ops));
       const fromOps = min(ops > 0n ? ops : 0n, need);
       single(acct.ops, clearing, fromOps, "refund.ops");
       single(acct.sponsor, clearing, need - fromOps, "refund.subsidy");
     }
-    single(clearing, acct.buyers, R, "refund");
+    single(clearing, acct.buyers, toBuyer, "refund");
     if (need < 0n) single(clearing, acct.ops, -need, "refund.ops");
 
-    // GMV：进度不回滚，形成缺口
-    const gmv = await ctx.gmv();
-    const eligibleShare = prorate(amt(c.eligibleUsd), R, A);
-    const nextGmv =
-      eligibleShare > 0n ? { progress: gmv.progress, deficit: amt(applyReversal(formatAmount(gmv.deficit), formatAmount(eligibleShare)).newDeficitUsd) } : gmv;
-
-    // Maocoin：收货前撤销冻结额并按剩余比例重新冻结；收货后从可用余额扣回，不足记为债务
-    const rewards = captured.filter((x) => x.code === "capture.reward");
-    const delivered = prior.some((e) => e.type === "DeliveryConfirmed");
-    if (!delivered) {
+    // 整单退完且未收货：冻结的奖励直接解冻（奖励照发）
+    if (before + R === A && !prior.some((e) => e.type === "DeliveryConfirmed")) {
       for (const x of await openRewards(ctx, p.orderId)) {
-        t.push({ kind: "void", pendingId: x.id, code: "refund.void", ref: p.orderId });
-      }
-      for (const x of rewards) {
-        const keep = prorate(x.amount, A - before - R, A);
-        if (keep > 0n) t.push({ kind: "pending", debit: x.debit, credit: x.credit, amount: keep, code: "refund.rereserve", ref: p.orderId });
-      }
-    } else {
-      const available = acct.available(c.buyerRef);
-      let room = spendable(await ctx.balance(available));
-      for (const x of rewards) {
-        const claw = prorate(x.amount, R, A);
-        const take = min(room > 0n ? room : 0n, claw);
-        single(available, x.debit, take, "refund.clawback");
-        single(acct.debt(c.buyerRef), x.debit, claw - take, "refund.debt");
-        room -= take;
+        t.push({ kind: "post", pendingId: x.id, code: "refund.release", ref: p.orderId });
       }
     }
-    return { transfers: t, gmv: nextGmv };
+    return { transfers: t };
   },
 };
 
