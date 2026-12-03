@@ -78,8 +78,9 @@ describe("orders", () => {
 
     // 模拟 Stripe 收款：实收 30.09 美元，手续费 1.17
     const s = await getOrder(db, orderId);
-    const payables = payablesFor(s.placed!);
+    const { payables, carrierPayables } = payablesFor(s.placed!);
     expect(payables).toEqual([{ supplierId, currency: "CNY", amount: "185.00000000", amountUsd: "25.55283826" }]);
+    expect(carrierPayables).toEqual([]);
     await domainKernel.commit(db, {
       streamType: "order",
       streamId: orderId,
@@ -123,3 +124,47 @@ describe("orders", () => {
     await rejects(orders.cancel(db, buyer, { orderId }), "INVALID_STATE");
   });
 });
+
+describe("platform logistics (4PX) and product-page estimates", () => {
+  // 模拟 4PX：两条线路，按重量计价
+  const fourPx = async (req: { weightKg: string }) => {
+    const kg = Number(req.weightKg);
+    return [
+      { route: "PX-ECONOMY", currency: "CNY" as const, cost: (25 + 40 * kg).toFixed(2) },
+      { route: "PX-EXPRESS", currency: "CNY" as const, cost: (60 + 80 * kg).toFixed(2) },
+    ];
+  };
+
+  it("shows a price range per destination on the product page", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    await shipping.declare(db, boss, { supplierId, market: "TH", rule: { mode: "platform", carrier: "4px", handlingDays: 2 } });
+    const { estimateShipping } = { estimateShipping: (await import("../src/index.js")).shippingEstimates };
+    const e = await estimateShipping(db, fx, skuId, fourPx);
+    expect(e.weightKg).toBe("0.42000000");
+    // US：商家模板 30 元 → 4.27 美元；TH：4PX 两条线路 41.80 / 93.60 元
+    expect(e.estimates).toEqual([
+      { market: "US", minUsd: "4.27000000", maxUsd: "4.27000000", etaDays: { min: 9, max: 14 }, mode: "supplier", routes: 1 },
+      { market: "TH", minUsd: "5.95000000", maxUsd: "13.32000000", etaDays: { min: 7, max: 12 }, mode: "platform", routes: 2 },
+    ]);
+    // 没配置平台物流时，该市场不显示，不影响其他市场
+    expect((await estimateShipping(db, fx, skuId)).estimates.map((x) => x.market)).toEqual(["US"]);
+  });
+
+  it("charges the cheapest route at order time and owes the shipping to 4PX, not the supplier", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    await shipping.declare(db, boss, { supplierId, market: "TH", rule: { mode: "platform", carrier: "4px", handlingDays: 2 } });
+    const ordersTh = orderCommands(domainKernel, fx, fourPx);
+    const { orderId } = await ordersTh.place(db, buyer, { items: [{ skuId, qty: 1 }], shipTo: { ...address, country: "TH", city: "Bangkok", postalCode: "10110" } });
+    const s = await getOrder(db, orderId);
+    expect(s.placed!.shipping[0]).toMatchObject({ payee: "carrier:4px", route: "PX-ECONOMY", cost: "41.80000000" });
+    const { payables, carrierPayables } = payablesFor(s.placed!);
+    expect(carrierPayables).toEqual([{ carrier: "4px", currency: "CNY", amount: "41.80000000", amountUsd: "5.77356021" }]);
+    const { captureOrder } = await import("../src/index.js");
+    await captureOrder(db, domainKernel, { orderId, provider: "stripe", amountUsd: s.placed!.totals.totalUsd, providerFeeUsd: "0.50", idempotencyKey: "pi_th" });
+    expect(formatAmount(posted(await readBalance(db, acct.carrierPayable("4px", "CNY"))))).toBe("41.80000000");
+    expect(formatAmount(posted(await readBalance(db, acct.payable(supplierId, "CNY"))))).toBe("72.50000000");
+    expect(payables).toHaveLength(1);
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+});
+

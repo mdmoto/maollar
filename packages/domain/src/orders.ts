@@ -5,7 +5,7 @@ import { DomainError, eventInput, id, loadStream, newId, usd, decimal, type Comm
 import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
-import { MARKETS, packageWeightKg, quoteShipping, shippingRuleFor, type Market } from "./shipping.js";
+import { MARKETS, packageWeightKg, REFERENCE_DESTINATIONS, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market } from "./shipping.js";
 
 /**
  * 订单：按下单时的价格版本固定明细和运费；收货地址等个人信息只进私密部分。
@@ -35,6 +35,9 @@ const line = z
 const shippingLine = z
   .object({
     supplierId: id,
+    /** 运费付给谁：supplier（商家自己发货）或 carrier:4px（平台物流） */
+    payee: z.string().regex(/^(supplier|carrier:[a-z0-9]{2,20})$/).optional(),
+    route: z.string().max(100).optional(),
     weightKg: decimal,
     currency: z.string().length(3),
     cost: decimal,
@@ -137,7 +140,12 @@ export function buyerOf(actor: Actor): string {
 const cents = (a: Amount) => a; // 金额已是两位小数的价格
 
 /** 报价：按当前价格版本、商家运费模板和当天汇率计算；下单时在服务端重新计算，不信任客户端金额 */
-export async function quoteOrder(db: Sql, fx: FxProvider, input: { items: { skuId: string; qty: number }[]; market: Market }) {
+export async function quoteOrder(
+  db: Sql,
+  fx: FxProvider,
+  input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined; city?: string | undefined; state?: string | undefined },
+  carriers?: CarrierQuoter,
+) {
   if (!input.items.length) throw new DomainError("INCOMPLETE", "no items");
   const rates = rateCache(fx);
   const lines: z.infer<typeof line>[] = [];
@@ -179,10 +187,23 @@ export async function quoteOrder(db: Sql, fx: FxProvider, input: { items: { skuI
     const rule = await shippingRuleFor(db, supplierId, input.market);
     if (!rule) throw new DomainError("INCOMPLETE", `supplier ${supplierId} does not ship to ${input.market}`, { supplierId, market: input.market });
     const weight = lines.filter((l) => l.supplierId === supplierId).reduce((w, l) => w + parseAmount(l.weightKg) * BigInt(l.qty), 0n);
-    const rate = rule.currency === "USD" ? { usdRate: "1" } : await rates(rule.currency);
-    if (!rate) throw new DomainError("FX_UNAVAILABLE", `no exchange rate for ${rule.currency}`);
-    const q = quoteShipping(rule, formatAmount(weight), rate);
-    shipping.push({ supplierId, weightKg: formatAmount(weight), currency: q.currency, cost: q.cost, costUsd: q.costUsd, priceUsd: q.priceUsd, etaDays: q.etaDays });
+    // 下单时取最便宜的线路；商家发货时可以选更合适的线路（差额处理见 docs/07）
+    const [best] = await shippingOptions(
+      rule,
+      { market: input.market, weightKg: formatAmount(weight), postalCode: input.postalCode, city: input.city, state: input.state },
+      { rate: rates, carriers },
+    );
+    shipping.push({
+      supplierId,
+      payee: best!.payee,
+      route: best!.route,
+      weightKg: formatAmount(weight),
+      currency: best!.currency,
+      cost: best!.cost,
+      costUsd: best!.costUsd,
+      priceUsd: best!.priceUsd,
+      etaDays: best!.etaDays,
+    });
   }
 
   const itemsUsd = lines.reduce((t, l) => t + parseAmount(l.lineTotalUsd), 0n);
@@ -212,22 +233,35 @@ export function payablesFor(placed: z.infer<(typeof orderEvents)["OrderPlaced"]>
     const q = BigInt(l.qty);
     add(l.supplierId, l.costCurrency, parseAmount(l.unitCost) * q, parseAmount(l.unitCostUsd) * q);
   }
-  for (const s of placed.shipping) add(s.supplierId, s.currency, parseAmount(s.cost), parseAmount(s.costUsd));
-  return [...acc.values()].map((x) =>
+  const carriers = new Map<string, { carrier: string; currency: string; amount: Amount; amountUsd: Amount }>();
+  for (const s of placed.shipping) {
+    if (s.payee?.startsWith("carrier:")) {
+      const carrier = s.payee.slice(8);
+      const k = `${carrier}:${s.currency}`;
+      const cur = carriers.get(k) ?? { carrier, currency: s.currency, amount: 0n, amountUsd: 0n };
+      cur.amount += parseAmount(s.cost);
+      cur.amountUsd += parseAmount(s.costUsd);
+      carriers.set(k, cur);
+    } else add(s.supplierId, s.currency, parseAmount(s.cost), parseAmount(s.costUsd));
+  }
+  const shape = <T extends { currency: string; amount: Amount; amountUsd: Amount }>(x: T, key: Record<string, string>) =>
     x.currency === "USD"
-      ? { supplierId: x.supplierId, amountUsd: formatAmount(x.amountUsd) }
-      : { supplierId: x.supplierId, currency: x.currency as "CNY", amount: formatAmount(x.amount), amountUsd: formatAmount(x.amountUsd) },
-  );
+      ? { ...key, amountUsd: formatAmount(x.amountUsd) }
+      : { ...key, currency: x.currency as "CNY", amount: formatAmount(x.amount), amountUsd: formatAmount(x.amountUsd) };
+  return {
+    payables: [...acc.values()].map((x) => shape(x, { supplierId: x.supplierId })) as { supplierId: string; amountUsd: string; currency?: "CNY"; amount?: string }[],
+    carrierPayables: [...carriers.values()].map((x) => shape(x, { carrier: x.carrier })) as { carrier: string; amountUsd: string; currency?: "CNY"; amount?: string }[],
+  };
 }
 
-export function orderCommands(kernel: DomainKernel, fx: FxProvider) {
+export function orderCommands(kernel: DomainKernel, fx: FxProvider, carriers?: CarrierQuoter) {
   return {
-    quote: (db: Sql, input: { items: { skuId: string; qty: number }[]; market: Market }) => quoteOrder(db, fx, input),
+    quote: (db: Sql, input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined }) => quoteOrder(db, fx, input, carriers),
 
     async place(db: Db, actor: Actor, input: { items: { skuId: string; qty: number }[]; shipTo: ShipTo }, opts: CommandOptions = {}) {
       const buyerRef = buyerOf(actor);
       const address = shipTo.parse(input.shipTo);
-      const q = await quoteOrder(db, fx, { items: input.items, market: address.country });
+      const q = await quoteOrder(db, fx, { items: input.items, market: address.country, postalCode: address.postalCode, city: address.city, state: address.region }, carriers);
       const orderId = newId("ord");
       const r = await kernel.commit(
         db,
@@ -369,7 +403,10 @@ export async function captureOrder(
       amountUsd: input.amountUsd,
       providerFeeUsd: input.providerFeeUsd,
       eligibleUsd: formatAmount(amount < items ? amount : items),
-      payables: payablesFor(placed),
+      ...(() => {
+        const p = payablesFor(placed);
+        return p.carrierPayables.length ? p : { payables: p.payables };
+      })(),
     } as never,
     actor: { kind: "provider", id: input.provider },
     idempotency: { scope: input.provider, key: input.idempotencyKey },
@@ -404,4 +441,39 @@ export async function refundOrder(
   const r = await kernel.commit(db, eventInput(actor, ORDER_STREAM, orderId, s.version, "PaymentRefunded", { orderId, ...rest }, opts));
   const toBuyer = r.transfers.find((t) => t.code === "refund")?.amount ?? 0n;
   return { seq: r.event.seq, toBuyerUsd: formatAmount(toBuyer), duplicate: r.duplicate };
+}
+
+/**
+ * 产品页上的大致运费（负责人 2026-12-03）：按代表性目的地、单件重量，给出每个市场的价格区间和时效。
+ * 平台物流取所有线路的最低到最高；商家模板最低等于最高。最终运费在下单时按实际地址计算。
+ */
+export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, carriers?: CarrierQuoter) {
+  const { rows } = await db.query<Record<string, unknown>>(
+    "SELECT s.supplier_id, s.facts, p.status FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE s.id = $1",
+    [skuId],
+  );
+  const r = rows[0];
+  if (!r || r.status !== "approved") throw new DomainError("NOT_FOUND", `sku ${skuId} is not for sale`);
+  const weightKg = packageWeightKg((typeof r.facts === "string" ? JSON.parse(r.facts) : r.facts) as Fact[]);
+  if (!weightKg) throw new DomainError("NOT_FOUND", `sku ${skuId} has no shipping weight`);
+  const rates = rateCache(fx);
+  const out: { market: Market; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: "supplier" | "platform"; routes: number }[] = [];
+  for (const market of MARKETS) {
+    const rule = await shippingRuleFor(db, String(r.supplier_id), market);
+    if (!rule) continue;
+    try {
+      const options = await shippingOptions(rule, { market, weightKg, ...REFERENCE_DESTINATIONS[market] }, { rate: rates, carriers });
+      out.push({
+        market,
+        minUsd: options[0]!.priceUsd,
+        maxUsd: options[options.length - 1]!.priceUsd,
+        etaDays: { min: Math.min(...options.map((o) => o.etaDays.min)), max: Math.max(...options.map((o) => o.etaDays.max)) },
+        mode: options[0]!.payee === "supplier" ? "supplier" : "platform",
+        routes: options.length,
+      });
+    } catch (e) {
+      if (!(e instanceof DomainError)) throw e; // 某个市场暂时报不出价就跳过，不影响其他市场
+    }
+  }
+  return { skuId, weightKg, estimates: out };
 }

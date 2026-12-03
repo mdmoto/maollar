@@ -2,7 +2,7 @@ import type { Db } from "@maollar/core";
 import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { Hono, type Context } from "hono";
 import { ownerOf, saveFile } from "./files/service.js";
-import { captureOrder, domainKernel } from "@maollar/domain";
+import { captureOrder, domainKernel, recordTopUp } from "@maollar/domain";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
 import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
@@ -139,6 +139,10 @@ export function createApp(deps: AppDeps) {
     if (!paymentIntentId) return c.json({ received: true, ignored: event.type });
     try {
       const paid = await stripe.capturedAmounts(paymentIntentId);
+      if (paid.kind === "topup" && paid.buyerRef) {
+        const r = await recordTopUp(x.db(), domainKernel, { buyerRef: paid.buyerRef, provider: "stripe", providerRef: paymentIntentId, amountUsd: paid.amountUsd, providerFeeUsd: paid.feeUsd });
+        return c.json({ received: true, ...r });
+      }
       if (!paid.orderId) return c.json({ received: true, ignored: "no orderId" });
       const r = await captureOrder(x.db(), domainKernel, {
         orderId: paid.orderId,

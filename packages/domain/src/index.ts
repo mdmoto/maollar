@@ -9,3 +9,4 @@ export * from "./intake.js";
 export * from "./buyer.js";
 export * from "./shipping.js";
 export * from "./orders.js";
+export * from "./wallet.js";

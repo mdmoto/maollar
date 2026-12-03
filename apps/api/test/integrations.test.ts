@@ -95,3 +95,38 @@ describe("Cloudflare Email Service", () => {
     await expect(bad.send({ to: "x@y.z", subject: "s", text: "t" })).rejects.toMatchObject({ code: "MAIL_SEND_FAILED" });
   });
 });
+
+describe("4PX freight quote", () => {
+  it("signs the request as MD5(sorted params + body + secret) and parses the routes", async () => {
+    const { createHash } = await import("node:crypto");
+    const { fourPxQuoter } = await import("../src/integrations/fourpx.js");
+    let seen: { url: string; body: string } | null = null;
+    const quote = fourPxQuoter({
+      appKey: "AK",
+      appSecret: "SECRET",
+      fetch: (async (url: string, init: RequestInit) => {
+        seen = { url: String(url), body: String(init.body) };
+        return Response.json({ result: "1", data: JSON.stringify([{ logistics_product_code: "PX01", lump_sum_fee: 41.8 }, { logistics_product_code: "PX02", lump_sum_fee: "93.6" }, { logistics_product_code: "BAD", lump_sum_fee: 0 }]) });
+      }) as unknown as typeof fetch,
+    });
+    const routes = await quote({ carrier: "4px", country: "TH", postalCode: "10110", city: "Bangkok", weightKg: "0.42" });
+    expect(routes).toEqual([
+      { route: "PX01", currency: "CNY", cost: "41.80" },
+      { route: "PX02", currency: "CNY", cost: "93.60" },
+    ]);
+    const u = new URL(seen!.url);
+    expect(u.pathname).toBe("/router/api/service");
+    expect(u.searchParams.get("method")).toBe("ds.xms.estimated_cost.get");
+    expect(JSON.parse(seen!.body)).toMatchObject({ country_code: "TH", weight: "420", post_code: "10110", cargocode: "P" });
+    const expected = createHash("md5")
+      .update(`app_keyAKformatjsonmethodds.xms.estimated_cost.gettimestamp${u.searchParams.get("timestamp")}v1.0.0${seen!.body}SECRET`)
+      .digest("hex");
+    expect(u.searchParams.get("sign")).toBe(expected);
+  });
+
+  it("returns no routes instead of throwing when 4PX reports an error", async () => {
+    const { fourPxQuoter } = await import("../src/integrations/fourpx.js");
+    const quote = fourPxQuoter({ appKey: "a", appSecret: "s", fetch: (async () => Response.json({ result: "0", msg: "bad sign" })) as unknown as typeof fetch });
+    expect(await quote({ carrier: "4px", country: "US", weightKg: "1" })).toEqual([]);
+  });
+});

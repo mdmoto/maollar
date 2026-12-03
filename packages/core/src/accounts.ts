@@ -17,6 +17,10 @@ const PATTERNS: Array<[RegExp, Omit<AccountPolicy, "asset">]> = [
   [/^MAOCOIN:external:(mint|onchain)$/, { noNegative: false, locked: false }],
   [/^MAOCOIN:issuance:tier:\d+$/, { noNegative: true, locked: false }],
   [/^MAOCOIN:buyer:[A-Za-z0-9_-]+:available$/, { noNegative: true, locked: false }],
+  /** 买家预付余额（负债）：不得为负 */
+  [/^USD:buyer:[A-Za-z0-9_-]+:wallet$/, { noNegative: true, locked: false }],
+  /** 应付物流商（平台统一物流，如 4PX） */
+  [/^(USD|CNY):carrier:[a-z0-9]+:payable$/, { noNegative: false, locked: false }],
 ];
 
 export function accountPolicy(code: string): AccountPolicy {
@@ -48,4 +52,6 @@ export const acct = {
   onchain: "MAOCOIN:external:onchain",
   pool: (tier: number) => `MAOCOIN:issuance:tier:${tier}`,
   available: (buyerRef: string) => `MAOCOIN:buyer:${buyerRef}:available`,
+  wallet: (buyerRef: string) => `USD:buyer:${buyerRef}:wallet`,
+  carrierPayable: (carrier: string, currency: "USD" | "CNY" = "USD") => `${currency}:carrier:${carrier}:payable`,
 };

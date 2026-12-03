@@ -18,6 +18,7 @@ export function testServices(
   intake: Services["intake"] = { agentName: "test intake", agentKey: null, extractor: null },
   oidcFetch?: typeof fetch,
   stripe: Services["stripe"] = null,
+  features: Services["features"] = { wallet: false },
 ): Services {
   const mailer: Mailer = { send: async (m) => void outbox.push(m) };
   return {
@@ -26,6 +27,8 @@ export function testServices(
     mailer,
     files: memoryStore(),
     stripe,
+    features,
+    carriers: null,
     intake,
     auth: {
       rpId: "localhost",

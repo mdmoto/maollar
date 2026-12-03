@@ -1,5 +1,5 @@
 import type { Actor } from "@maollar/core";
-import { domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingRule } from "@maollar/domain";
+import { anyShippingRule, domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
@@ -13,7 +13,7 @@ const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const market = z.enum(MARKETS).describe("Destination country: US, TH or SA");
 const items = z.array(z.object({ skuId: id, qty: z.number().int().min(1).max(100000) })).min(1).max(100);
 const seqOut = { seq: z.number().int() };
-const orders = (ctx: OpContext) => orderCommands(domainKernel, ctx.services.fx);
+const orders = (ctx: OpContext) => orderCommands(domainKernel, ctx.services.fx, ctx.services.carriers ?? undefined);
 const key = (ctx: OpContext) => ({ idempotencyKey: ctx.idempotencyKey });
 const parse = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
 
@@ -32,18 +32,20 @@ const ruleIn = z.object({
   carrier: z.string().max(100).optional(),
 });
 
+const platformIn = z.object({ mode: z.literal("platform"), carrier: z.enum(["4px"]), handlingDays: z.number().int().min(0).max(60) });
+
 export const supplierSetShipping = defineOperation({
   id: "supplier.setShipping",
   kind: "command",
   audience: ["supplier", "agent"],
   scope: "catalog.write",
   summary: {
-    en: "Declare the supplier's shipping cost to a destination: first weight + price, then price per additional step. Buyers pay this cost plus the payment fee, nothing more.",
-    zh: "声明发往某国的运费成本：首重价格加续重价格。买家支付的就是这个成本加支付手续费，不加价。",
+    en: "How this supplier ships to a destination: either its own cost table (first weight + price, then per step), or the platform's 4PX logistics ({mode:'platform', carrier:'4px'}) priced live. Buyers pay the cost plus the payment fee, nothing more.",
+    zh: "设置发往某国的物流：商家自己的运费表（首重加续重），或平台的 4PX 物流（实时报价）。买家支付成本加支付手续费，不加价。",
   },
-  input: z.object({ supplierId: id, market, rule: ruleIn }),
+  input: z.object({ supplierId: id, market, rule: z.union([platformIn, ruleIn]) }),
   output: z.object(seqOut),
-  handler: (input, ctx) => shippingCommands(domainKernel).declare(ctx.db(), ctx.actor!, { ...input, rule: shippingRule.parse(input.rule) }, key(ctx)),
+  handler: (input, ctx) => shippingCommands(domainKernel).declare(ctx.db(), ctx.actor!, { ...input, rule: anyShippingRule.parse(input.rule) }, key(ctx)),
 });
 
 export const supplierRemoveShipping = defineOperation({
@@ -55,6 +57,25 @@ export const supplierRemoveShipping = defineOperation({
   input: z.object({ supplierId: id, market }),
   output: z.object(seqOut),
   handler: (input, ctx) => shippingCommands(domainKernel).remove(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+// ---------- 产品页的大致运费 ----------
+
+export const catalogShippingEstimate = defineOperation({
+  id: "catalog.shippingEstimate",
+  kind: "query",
+  audience: ["public"],
+  summary: {
+    en: "Approximate shipping for one unit of a variant to each destination (price range and days). The exact amount is computed from the address at order time.",
+    zh: "单件商品发往各国的大致运费（价格区间和天数）。准确运费在下单时按地址计算。",
+  },
+  input: z.object({ skuId: id }),
+  output: z.object({
+    skuId: z.string(),
+    weightKg: z.string(),
+    estimates: z.array(z.object({ market: z.string(), minUsd: z.string(), maxUsd: z.string(), etaDays: z.object({ min: z.number(), max: z.number() }), mode: z.string(), routes: z.number() })),
+  }),
+  handler: (input, ctx) => shippingEstimates(ctx.db(), ctx.services.fx, input.skuId, ctx.services.carriers ?? undefined),
 });
 
 // ---------- 下单 ----------
@@ -74,7 +95,7 @@ export const ordersQuote = defineOperation({
     en: "Price a basket for a destination: zero-profit item prices, shipping at cost plus payment fee, delivery estimate per supplier. GET with ?items=[{\"skuId\":…,\"qty\":…}]&market=US",
     zh: "按目的地计算购物篮：零利润商品价、运费成本加支付手续费、各商家的送达时间。",
   },
-  input: z.object({ items: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), items), market }),
+  input: z.object({ items: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), items), market, postalCode: z.string().max(20).optional() }),
   output: quoteOut,
   handler: (input, ctx) => orders(ctx).quote(ctx.db(), input) as never,
 });
@@ -310,6 +331,7 @@ export const ordersRefund = defineOperation({
 });
 
 export const COMMERCE_OPERATIONS = [
+  catalogShippingEstimate,
   supplierSetShipping,
   supplierRemoveShipping,
   ordersQuote,

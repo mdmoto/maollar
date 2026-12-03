@@ -6,6 +6,7 @@ import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
 import { r2Store } from "./files/store.js";
 import { airwallexFx } from "./integrations/airwallex.js";
 import { cloudflareMailer, type SendEmailBinding } from "./integrations/cloudflare-email.js";
+import { fourPxQuoter } from "./integrations/fourpx.js";
 import { geminiExtractor } from "./integrations/gemini.js";
 import { stripeClient } from "./integrations/stripe.js";
 import { OPERATIONS } from "./operations/index.js";
@@ -14,7 +15,7 @@ import type { Services } from "./protocol/registry.js";
 /**
  * Cloudflare Workers 入口。
  * 普通变量写在 wrangler.toml；密钥用 `wrangler secret put` 设置，绝不进仓库：
- *   AUTH_PEPPER、ADMINS、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY、STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET
+ *   AUTH_PEPPER、ADMINS、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY、STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET、FOURPX_APP_KEY、FOURPX_APP_SECRET
  */
 type Env = {
   APP_VERSION: string;
@@ -35,6 +36,10 @@ type Env = {
   AIRWALLEX_CLIENT_ID?: string;
   AIRWALLEX_API_KEY?: string;
   AIRWALLEX_ENV?: "sandbox" | "production";
+  WALLET_ENABLED?: string;
+  /** 4PX（递四方）平台物流 */
+  FOURPX_APP_KEY?: string;
+  FOURPX_APP_SECRET?: string;
   /** Stripe 买家收款（密钥） */
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
@@ -72,6 +77,9 @@ function services(env: unknown): Services {
     fx: fxFor(e),
     mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "Maollar" }) : unconfiguredMailer,
     files: r2Store(e.FILES),
+    carriers: e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET }) : null,
+    // 预付余额：负责人确认合规前保持关闭（WALLET_ENABLED = "true" 才开放）
+    features: { wallet: e.WALLET_ENABLED === "true" },
     stripe:
       e.STRIPE_SECRET_KEY && e.STRIPE_WEBHOOK_SECRET
         ? stripeClient({

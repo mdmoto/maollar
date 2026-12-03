@@ -17,7 +17,7 @@ export const PARTNER_STREAM = "partner";
 export const GRANTABLE_SCOPES: Record<string, readonly string[]> = {
   supplier: ["catalog.write", "orders.fulfil"],
   /** 买家的 AI 可以替买家下单；付款仍由买家本人在付款页完成 */
-  buyer: ["orders.place"],
+  buyer: ["orders.place", "wallet.pay"],
 };
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);

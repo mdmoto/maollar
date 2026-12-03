@@ -48,15 +48,21 @@ export function stripeClient(cfg: StripeConfig) {
       lines: { name: string; unitPriceUsd: string; qty: number }[];
       shipping: { name: string; priceUsd: string }[];
       email?: string | undefined;
+      /** 充值时：kind = topup，buyerRef 为充值的买家 */
+      kind?: "order" | "topup";
+      buyerRef?: string;
     }) {
+      const meta: Record<string, string> = { orderId: order.orderId, kind: order.kind ?? "order", ...(order.buyerRef ? { buyerRef: order.buyerRef } : {}) };
       const p: Record<string, string | number> = {
         mode: "payment",
         client_reference_id: order.orderId,
-        "metadata[orderId]": order.orderId,
-        "payment_intent_data[metadata][orderId]": order.orderId,
         success_url: cfg.successUrl.replace("{orderId}", order.orderId),
         cancel_url: cfg.cancelUrl.replace("{orderId}", order.orderId),
       };
+      for (const [k, v] of Object.entries(meta)) {
+        p[`metadata[${k}]`] = v;
+        p[`payment_intent_data[metadata][${k}]`] = v;
+      }
       const items = [
         ...order.lines.map((l) => ({ name: l.name, cents: toCents(l.unitPriceUsd), qty: l.qty })),
         ...order.shipping.map((s) => ({ name: s.name, cents: toCents(s.priceUsd), qty: 1 })),
@@ -68,7 +74,7 @@ export function stripeClient(cfg: StripeConfig) {
         p[`line_items[${i}][quantity]`] = it.qty;
       });
       if (order.email) p.customer_email = order.email;
-      const s = await call<{ id: string; url: string }>("POST", "/checkout/sessions", p, `checkout-${order.orderId}`);
+      const s = await call<{ id: string; url: string }>("POST", "/checkout/sessions", p, `checkout-${meta.kind}-${order.orderId}`);
       return { sessionId: s.id, url: s.url };
     },
 
@@ -76,7 +82,7 @@ export function stripeClient(cfg: StripeConfig) {
     async capturedAmounts(paymentIntentId: string) {
       const pi = await call<{
         id: string;
-        metadata?: { orderId?: string };
+        metadata?: { orderId?: string; kind?: string; buyerRef?: string };
         latest_charge?: { id: string; balance_transaction?: { amount: number; fee: number; currency: string; exchange_rate: number | null } };
       }>("GET", `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`);
       const bt = pi.latest_charge?.balance_transaction;
@@ -84,6 +90,8 @@ export function stripeClient(cfg: StripeConfig) {
       if (bt.currency !== "usd") throw new Error(`settlement currency ${bt.currency} is not supported`);
       return {
         orderId: pi.metadata?.orderId ?? null,
+        kind: (pi.metadata?.kind ?? "order") as "order" | "topup",
+        buyerRef: pi.metadata?.buyerRef ?? null,
         chargeId: pi.latest_charge!.id,
         amountUsd: fromCents(bt.amount),
         feeUsd: fromCents(bt.fee),

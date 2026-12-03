@@ -1,0 +1,53 @@
+import { createHash } from "node:crypto";
+import type { CarrierQuoter } from "@maollar/domain";
+
+/**
+ * 4PX（递四方）开放平台运费试算（负责人 2026-12-03：0.9 已接入过，1.0 重新实现，只参考接口用法）。
+ *   POST {base}/router/api/service?method=ds.xms.estimated_cost.get&app_key&v=1.0.0&timestamp&format=json&sign
+ *   sign = MD5(按参数名排序拼接 "名值" + 请求体 + app_secret)
+ *   请求体：country_code、weight（克）、post_code、city、state_or_province、长宽高（厘米）、cargocode=P
+ *   返回：result = "1" 表示成功；data 为线路数组（可能是 JSON 字符串），lump_sum_fee 为总运费（人民币）
+ * MD5 用 node:crypto（Workers 开启 nodejs_compat 后可用）。尚未用 1.0 的密钥实测（docs/07）。
+ */
+export type FourPxConfig = { appKey: string; appSecret: string; baseUrl?: string; fetch?: typeof fetch };
+
+const METHOD = "ds.xms.estimated_cost.get";
+const VERSION = "1.0.0";
+
+export function fourPxSign(params: Record<string, string>, body: string, secret: string) {
+  const sorted = Object.keys(params)
+    .sort()
+    .map((k) => `${k}${params[k]}`)
+    .join("");
+  return createHash("md5").update(sorted + body + secret, "utf8").digest("hex");
+}
+
+export function fourPxQuoter(cfg: FourPxConfig): CarrierQuoter {
+  const http = cfg.fetch ?? fetch;
+  const base = cfg.baseUrl ?? "https://open.4px.com";
+  return async (req) => {
+    const body = JSON.stringify({
+      request_no: "",
+      country_code: req.country,
+      weight: String(Math.max(1, Math.round(Number(req.weightKg) * 1000))),
+      ...(req.postalCode ? { post_code: req.postalCode } : {}),
+      ...(req.city ? { city: req.city } : {}),
+      ...(req.state ? { state_or_province: req.state } : {}),
+      length: "10",
+      width: "10",
+      height: "10",
+      cargocode: "P",
+    });
+    const params = { app_key: cfg.appKey, format: "json", method: METHOD, timestamp: String(Date.now()), v: VERSION };
+    const sign = fourPxSign(params, body, cfg.appSecret);
+    const url = `${base}/router/api/service?${new URLSearchParams({ ...params, sign })}`;
+    const res = await http(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { result?: string | number; data?: unknown };
+    if (String(json.result) !== "1") return [];
+    const data = (typeof json.data === "string" ? JSON.parse(json.data) : json.data) as { logistics_product_code?: string; lump_sum_fee?: number | string }[] | null;
+    return (data ?? [])
+      .filter((d) => d.logistics_product_code && Number(d.lump_sum_fee) > 0)
+      .map((d) => ({ route: String(d.logistics_product_code), currency: "CNY" as const, cost: Number(d.lump_sum_fee).toFixed(2) }));
+  };
+}

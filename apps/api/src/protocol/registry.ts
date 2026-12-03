@@ -2,7 +2,7 @@ import type { Actor, Db } from "@maollar/core";
 import type { AuthConfig, Mailer } from "../auth/config.js";
 import type { FileStore } from "../files/store.js";
 import type { StripeClient } from "../integrations/stripe.js";
-import type { ListingExtractor } from "@maollar/domain";
+import type { CarrierQuoter, ListingExtractor } from "@maollar/domain";
 import { z } from "zod/v4";
 
 /**
@@ -18,6 +18,10 @@ export type Services = {
   auth: AuthConfig;
   mailer: Mailer;
   files: FileStore;
+  /** 平台统一物流报价（4PX）；未配置时只能用商家自己的运费模板 */
+  carriers: CarrierQuoter | null;
+  /** 功能开关：预付余额待负责人确认合规后开放 */
+  features: { wallet: boolean };
   /** Stripe 收款；账号开通前为 null */
   stripe: StripeClient | null;
   /** 平台素材识别 AI：模型未选定前 extractor 为 null */

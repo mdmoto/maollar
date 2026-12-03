@@ -58,6 +58,24 @@ const REFUND_TYPES = new Set(["PaymentRefunded", "ChargebackRecorded"]);
 
 // ---------- PaymentCaptured ----------
 
+/** 应付明细：USD 直接记；CNY 按原价记，amountUsd 为折算美元 */
+function payableItem<K extends z.ZodRawShape>(key: K) {
+  return z
+    .object({ ...key, amountUsd: usd, currency: z.enum(["USD", "CNY"]).optional(), amount: usd.optional() })
+    .strict()
+    .refine((x) => (x.currency ?? "USD") === "USD" || x.amount !== undefined, "amount is required for CNY payables");
+}
+
+type Payee = { account: (currency: "USD" | "CNY") => string; amountUsd: string; currency?: "USD" | "CNY" | undefined; amount?: string | undefined };
+
+/** 所有收款方（供应商、物流商），统一处理 */
+function payees(c: { payables: { supplierId: string; amountUsd: string; currency?: "USD" | "CNY" | undefined; amount?: string | undefined }[]; carrierPayables?: { carrier: string; amountUsd: string; currency?: "USD" | "CNY" | undefined; amount?: string | undefined }[] | undefined }): Payee[] {
+  return [
+    ...c.payables.map((x) => ({ ...x, account: (cur: "USD" | "CNY") => acct.payable(x.supplierId, cur) })),
+    ...(c.carrierPayables ?? []).map((x) => ({ ...x, account: (cur: "USD" | "CNY") => acct.carrierPayable(x.carrier, cur) })),
+  ];
+}
+
 export const paymentCaptured = z.object({
   orderId: ref,
   buyerRef: ref,
@@ -74,20 +92,9 @@ export const paymentCaptured = z.object({
    * 应付各供应商的成本（含其承担的运费）。人民币报价的商家按人民币原价记应付（负责人 2026-12-03 确定），
    * amountUsd 为按价格版本汇率折算的美元，用于本次分配；汇率在结算前的波动由经营预算吸收。
    */
-  payables: z
-    .array(
-      z
-        .object({
-          supplierId: ref,
-          amountUsd: usd,
-          currency: z.enum(["USD", "CNY"]).optional(),
-          /** currency = CNY 时必填：人民币原价 */
-          amount: usd.optional(),
-        })
-        .strict()
-        .refine((x) => (x.currency ?? "USD") === "USD" || x.amount !== undefined, "amount is required for CNY payables"),
-    )
-    .min(1),
+  payables: z.array(payableItem({ supplierId: ref })).min(1),
+  /** 平台统一物流的运费应付（例如 4PX），与供应商应付同样处理 */
+  carrierPayables: z.array(payableItem({ carrier: z.string().regex(/^[a-z0-9]{2,20}$/) })).optional(),
   /** 支付时固定的原币种信息，之后不得重算 */
   source: z
     .object({
@@ -111,7 +118,9 @@ const capture: Rule<z.infer<typeof paymentCaptured>> = {
     const A = amt(p.amountUsd);
     const F = amt(p.providerFeeUsd);
     const E = amt(p.eligibleUsd);
-    const payableTotal = sum(p.payables.map((x) => amt(x.amountUsd)));
+    const all = payees(p);
+    const payableTotal = sum(all.map((x) => amt(x.amountUsd)));
+    if (p.provider === "wallet" && F > 0n) throw new KernelError("INVALID_EVENT", "wallet payments have no provider fee");
     if (A <= 0n) throw new KernelError("INVALID_EVENT", "amountUsd must be positive");
     if (E > A) throw new KernelError("INVALID_EVENT", "eligibleUsd cannot exceed amountUsd");
     if (payableTotal + F > A) throw new KernelError("INVALID_EVENT", "payables plus provider fee exceed amountUsd");
@@ -126,15 +135,16 @@ const capture: Rule<z.infer<typeof paymentCaptured>> = {
       if (amount > 0n) t.push({ kind: "single", debit, credit, amount, code, ref: r });
     };
 
-    single(acct.buyers, clearing, A, "capture");
+    // 余额支付从买家预付余额扣（余额不足时被拒绝），其余从外部收款
+    single(p.provider === "wallet" ? acct.wallet(p.buyerRef) : acct.buyers, clearing, A, "capture");
     if (remainder < 0n) single(acct.sponsor, clearing, -remainder, "capture.subsidy");
-    for (const x of p.payables) {
+    for (const x of all) {
       if ((x.currency ?? "USD") === "USD") {
-        single(clearing, acct.payable(x.supplierId), amt(x.amountUsd), "capture.payable");
+        single(clearing, x.account("USD"), amt(x.amountUsd), "capture.payable");
       } else {
         // 美元进入汇率敞口，人民币应付按原价记账
         single(clearing, acct.fxUsd, amt(x.amountUsd), "capture.payable.fx");
-        single(acct.fxCny, acct.payable(x.supplierId, "CNY"), amt(x.amount!), "capture.payable.cny");
+        single(acct.fxCny, x.account("CNY"), amt(x.amount!), "capture.payable.cny");
       }
     }
     for (const s of alloc?.segments ?? []) single(clearing, acct.fund, amt(s.fundUsd), "capture.fund");
@@ -267,12 +277,12 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
 
     let raised = 0n;
     const t2 = (debit: string, credit: string, amount: Amount, code: string) => single(debit, credit, amount, code);
-    for (const x of c.payables) {
+    for (const x of payees(c)) {
       const usdShare = prorate(amt(x.amountUsd), R, A);
       if ((x.currency ?? "USD") === "USD") {
-        t2(acct.payable(x.supplierId), clearing, usdShare, "refund.payable");
+        t2(x.account("USD"), clearing, usdShare, "refund.payable");
       } else {
-        t2(acct.payable(x.supplierId, "CNY"), acct.fxCny, prorate(amt(x.amount!), R, A), "refund.payable.cny");
+        t2(x.account("CNY"), acct.fxCny, prorate(amt(x.amount!), R, A), "refund.payable.cny");
         t2(acct.fxUsd, clearing, usdShare, "refund.payable.fx");
       }
       raised += usdShare;
@@ -297,7 +307,8 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
       single(acct.ops, clearing, fromOps, "refund.ops");
       single(acct.sponsor, clearing, need - fromOps, "refund.subsidy");
     }
-    single(clearing, acct.buyers, toBuyer, "refund");
+    // 余额支付的订单退回余额，其余原路退回
+    single(clearing, c.provider === "wallet" ? acct.wallet(c.buyerRef) : acct.buyers, toBuyer, "refund");
     if (need < 0n) single(clearing, acct.ops, -need, "refund.ops");
 
     // 整单退完且未收货：冻结的奖励直接解冻（奖励照发）
@@ -320,7 +331,9 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
  */
 export const settlementPaid = z
   .object({
-    supplierId: ref,
+    /** 收款方：供应商或物流商，二选一 */
+    supplierId: ref.optional(),
+    carrier: z.string().regex(/^[a-z0-9]{2,20}$/).optional(),
     batchId: ref,
     currency: z.enum(["USD", "CNY"]),
     amount: usd,
@@ -329,16 +342,17 @@ export const settlementPaid = z
     provider: z.string().max(32).optional(),
   })
   .strict()
-  .refine((x) => x.currency === "USD" || x.usdSpent !== undefined, "usdSpent is required for CNY settlements");
+  .refine((x) => x.currency === "USD" || x.usdSpent !== undefined, "usdSpent is required for CNY settlements")
+  .refine((x) => Boolean(x.supplierId) !== Boolean(x.carrier), "exactly one of supplierId or carrier");
 
 const settlement: Rule<z.infer<typeof settlementPaid>> = {
   schema: settlementPaid,
   async apply(_event, p, ctx) {
-    const account = acct.payable(p.supplierId, p.currency);
+    const account = p.supplierId ? acct.payable(p.supplierId, p.currency) : acct.carrierPayable(p.carrier!, p.currency);
     const amount = amt(p.amount);
     if (amount <= 0n) throw new KernelError("INVALID_EVENT", "amount must be positive");
     if (spendable(await ctx.balance(account)) < amount) {
-      throw new KernelError("INSUFFICIENT_BALANCE", `settlement exceeds payable for ${p.supplierId}`);
+      throw new KernelError("INSUFFICIENT_BALANCE", `settlement exceeds payable for ${p.supplierId ?? p.carrier}`);
     }
     const t: TransferSpec[] = [];
     const single = (debit: string, credit: string, a: Amount, code: string) => {
@@ -390,6 +404,56 @@ const exchangeResolve = (kind: "post" | "void"): Rule<z.infer<typeof exchangeRes
   },
 });
 
+// ---------- 预付余额（功能默认关闭，负责人确认合规后开放） ----------
+
+/** 充值：外部收款进入买家余额；渠道手续费由经营预算承担（余额支付订单时没有手续费，经营预算由此补回） */
+export const walletToppedUp = z
+  .object({
+    buyerRef: ref,
+    provider: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+    providerRef: z.string().max(100).optional(),
+    amountUsd: usd,
+    providerFeeUsd: usd,
+  })
+  .strict();
+
+const walletTopUp: Rule<z.infer<typeof walletToppedUp>> = {
+  schema: walletToppedUp,
+  async apply(_event, p) {
+    const A = amt(p.amountUsd);
+    const F = amt(p.providerFeeUsd);
+    if (A <= 0n) throw new KernelError("INVALID_EVENT", "amountUsd must be positive");
+    const clearing = acct.clearing(p.provider);
+    const t: TransferSpec[] = [{ kind: "single", debit: acct.buyers, credit: clearing, amount: A, code: "wallet.topup", ref: p.buyerRef }];
+    t.push({ kind: "single", debit: clearing, credit: acct.wallet(p.buyerRef), amount: A, code: "wallet.credit", ref: p.buyerRef });
+    if (F > 0n) {
+      t.push({ kind: "single", debit: acct.ops, credit: clearing, amount: F, code: "wallet.topup.fee", ref: p.buyerRef });
+      t.push({ kind: "single", debit: clearing, credit: acct.providerFees, amount: F, code: "wallet.topup.fee", ref: p.buyerRef });
+    }
+    return { transfers: t };
+  },
+};
+
+/** 提现：余额原路退还给买家（不得超过余额） */
+export const walletWithdrawn = z
+  .object({ buyerRef: ref, provider: z.string().regex(/^[a-z0-9_-]{1,32}$/), providerRef: z.string().max(100).optional(), amountUsd: usd })
+  .strict();
+
+const walletWithdraw: Rule<z.infer<typeof walletWithdrawn>> = {
+  schema: walletWithdrawn,
+  async apply(_event, p) {
+    const A = amt(p.amountUsd);
+    if (A <= 0n) throw new KernelError("INVALID_EVENT", "amountUsd must be positive");
+    const clearing = acct.clearing(p.provider);
+    return {
+      transfers: [
+        { kind: "single", debit: acct.wallet(p.buyerRef), credit: clearing, amount: A, code: "wallet.withdraw", ref: p.buyerRef },
+        { kind: "single", debit: clearing, credit: acct.buyers, amount: A, code: "wallet.withdraw", ref: p.buyerRef },
+      ],
+    };
+  },
+};
+
 /** 有记账规则的事件类型；其余事件类型只记录、不产生转账。 */
 export const RULES: Record<string, Rule<any>> = {
   PaymentCaptured: capture,
@@ -400,4 +464,6 @@ export const RULES: Record<string, Rule<any>> = {
   MaocoinExchangeRequested: exchangeRequest,
   MaocoinExchangeSettled: exchangeResolve("post"),
   MaocoinExchangeFailed: exchangeResolve("void"),
+  WalletToppedUp: walletTopUp,
+  WalletWithdrawn: walletWithdraw,
 };
