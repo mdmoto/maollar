@@ -69,7 +69,7 @@ export const paymentCaptured = z.object({
   /** Eligible GMV：已核验商品销售额，不含运费、手续费 */
   eligibleUsd: usd,
   /** 应付各供应商的成本（含其承担的运费） */
-  payables: z.array(z.object({ supplierId: ref, amountUsd: usd })).min(1),
+  payables: z.array(z.object({ supplierId: ref, amountUsd: usd }).strict()).min(1),
   /** 支付时固定的原币种信息，之后不得重算 */
   source: z
     .object({
@@ -79,8 +79,9 @@ export const paymentCaptured = z.object({
       rateSource: z.string(),
       rateAt: z.string(),
     })
+    .strict()
     .optional(),
-});
+}).strict();
 
 const capture: Rule<z.infer<typeof paymentCaptured>> = {
   schema: paymentCaptured,
@@ -145,7 +146,7 @@ const capture: Rule<z.infer<typeof paymentCaptured>> = {
 
 // ---------- DeliveryConfirmed ----------
 
-export const deliveryConfirmed = z.object({ orderId: ref });
+export const deliveryConfirmed = z.object({ orderId: ref }).strict();
 
 const delivery: Rule<z.infer<typeof deliveryConfirmed>> = {
   schema: deliveryConfirmed,
@@ -196,7 +197,7 @@ export const paymentReversed = z.object({
   /** 责任商家；订单只有一个商家时可省略 */
   supplierId: ref.optional(),
   reason: z.string().max(200).optional(),
-});
+}).strict();
 
 const reversal: Rule<z.infer<typeof paymentReversed>> = {
   schema: paymentReversed,
@@ -270,7 +271,7 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
 
 // ---------- SettlementPaid ----------
 
-export const settlementPaid = z.object({ supplierId: ref, batchId: ref, amountUsd: usd });
+export const settlementPaid = z.object({ supplierId: ref, batchId: ref, amountUsd: usd }).strict();
 
 const settlement: Rule<z.infer<typeof settlementPaid>> = {
   schema: settlementPaid,
@@ -288,8 +289,8 @@ const settlement: Rule<z.infer<typeof settlementPaid>> = {
 // ---------- Maocoin 兑换为链上 MAO（两步：申请时预留，链上成功后确认，失败则取消） ----------
 
 const mao = z.string().regex(/^\d+(\.\d{1,8})?$/, "MAOCOIN amount as a decimal string");
-export const exchangeRequested = z.object({ exchangeId: ref, buyerRef: ref, amount: mao });
-export const exchangeResolved = z.object({ exchangeId: ref, txSignature: z.string().max(128).optional(), reason: z.string().max(200).optional() });
+export const exchangeRequested = z.object({ exchangeId: ref, buyerRef: ref, amount: mao }).strict();
+export const exchangeResolved = z.object({ exchangeId: ref, txSignature: z.string().max(128).optional(), reason: z.string().max(200).optional() }).strict();
 
 const exchangeRequest: Rule<z.infer<typeof exchangeRequested>> = {
   schema: exchangeRequested,

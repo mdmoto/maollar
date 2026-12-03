@@ -7,3 +7,4 @@ export * from "./rules.js";
 export * from "./kernel.js";
 export * from "./verify.js";
 export * from "./treehead.js";
+export * from "./risk.js";

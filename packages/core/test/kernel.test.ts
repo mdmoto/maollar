@@ -250,6 +250,7 @@ describe("posting rules", () => {
 
   it("rejects malformed payloads before touching the database", async () => {
     await expectCode(commit(db, capture("o1", "11.7700000001")), "INVALID_EVENT");
+    await expectCode(commit(db, capture("o1", "11.77", { buyerEmail: "a@example.com" })), "INVALID_EVENT"); // 未声明字段不得进入公开日志
     await expectCode(commit(db, capture("o1", "5.00")), "INVALID_EVENT"); // 成本 + 手续费超过实付
     expect((await verifyLog(db)).treeSize).toBe(0);
   });

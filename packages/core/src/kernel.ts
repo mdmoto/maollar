@@ -12,6 +12,7 @@ import {
 } from "./events.js";
 import { postTransfers, ZERO_BALANCE, type Balance, type LedgerStore, type Transfer } from "./ledger.js";
 import { RULES, type GmvState, type RuleContext } from "./rules.js";
+import { RISK_EVENT_SCHEMAS } from "./risk.js";
 import type { Db, Sql } from "./sql.js";
 
 export type AppendInput = {
@@ -160,7 +161,8 @@ function mapDbError(err: unknown): unknown {
 
 async function commitOnce(db: Db, input: AppendInput): Promise<CommitResult> {
   const rule = RULES[input.type];
-  const payload = rule ? rule.schema.safeParse(input.public) : null;
+  const schema = rule?.schema ?? RISK_EVENT_SCHEMAS[input.type];
+  const payload = schema ? schema.safeParse(input.public) : null;
   if (payload && !payload.success) {
     throw new KernelError("INVALID_EVENT", `invalid ${input.type} payload`, { issues: payload.error.issues });
   }
@@ -225,7 +227,7 @@ async function commitOnce(db: Db, input: AppendInput): Promise<CommitResult> {
 
     // 规则在事件写入前求值，看到的是本事件之前的状态
     const store = sqlLedgerStore(tx);
-    const result = rule && payload?.success ? await rule.apply(event, payload.data, sqlRuleContext(tx, store)) : null;
+    const result = rule && payload?.success ? await rule.apply(event, payload.data as never, sqlRuleContext(tx, store)) : null;
 
     await tx.query(
       `INSERT INTO events (seq, stream_type, stream_id, stream_version, type, schema_version, public,
