@@ -7,13 +7,14 @@ import { r2Store } from "./files/store.js";
 import { airwallexFx } from "./integrations/airwallex.js";
 import { cloudflareMailer, type SendEmailBinding } from "./integrations/cloudflare-email.js";
 import { geminiExtractor } from "./integrations/gemini.js";
+import { stripeClient } from "./integrations/stripe.js";
 import { OPERATIONS } from "./operations/index.js";
 import type { Services } from "./protocol/registry.js";
 
 /**
  * Cloudflare Workers 入口。
  * 普通变量写在 wrangler.toml；密钥用 `wrangler secret put` 设置，绝不进仓库：
- *   AUTH_PEPPER、ADMINS、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY
+ *   AUTH_PEPPER、ADMINS、AIRWALLEX_CLIENT_ID、AIRWALLEX_API_KEY、GEMINI_API_KEY、STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET
  */
 type Env = {
   APP_VERSION: string;
@@ -34,12 +35,23 @@ type Env = {
   AIRWALLEX_CLIENT_ID?: string;
   AIRWALLEX_API_KEY?: string;
   AIRWALLEX_ENV?: "sandbox" | "production";
+  /** Stripe 买家收款（密钥） */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** 付款完成/取消后跳回的前端地址，{orderId} 会被替换 */
+  CHECKOUT_SUCCESS_URL?: string;
+  CHECKOUT_CANCEL_URL?: string;
   /** Gemini 素材识别 */
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  /** Google / Apple 登录的 Client ID（逗号分隔，公开值） */
+  GOOGLE_CLIENT_IDS?: string;
+  APPLE_CLIENT_IDS?: string;
   /** 平台素材识别 AI 的 Ed25519 公钥（base64url），商家授权时使用 */
   INTAKE_AGENT_PUBLIC_KEY?: string;
 };
+
+const list = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 // 同一个 Worker 实例内复用 Airwallex 访问令牌
 let fxMemo: { key: string; fn: Services["fx"] } | null = null;
@@ -60,6 +72,15 @@ function services(env: unknown): Services {
     fx: fxFor(e),
     mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "Maollar" }) : unconfiguredMailer,
     files: r2Store(e.FILES),
+    stripe:
+      e.STRIPE_SECRET_KEY && e.STRIPE_WEBHOOK_SECRET
+        ? stripeClient({
+            secretKey: e.STRIPE_SECRET_KEY,
+            webhookSecret: e.STRIPE_WEBHOOK_SECRET,
+            successUrl: e.CHECKOUT_SUCCESS_URL ?? "https://maollar.com/orders/{orderId}?paid=1",
+            cancelUrl: e.CHECKOUT_CANCEL_URL ?? "https://maollar.com/orders/{orderId}",
+          })
+        : null,
     intake: {
       agentName: "Maollar intake AI",
       agentKey: e.INTAKE_AGENT_PUBLIC_KEY ?? null,
@@ -72,6 +93,7 @@ function services(env: unknown): Services {
       admins: parseAdmins(e.ADMINS),
       pepper: e.AUTH_PEPPER,
       sessionDays: 30,
+      oidc: { google: list(e.GOOGLE_CLIENT_IDS), apple: list(e.APPLE_CLIENT_IDS) },
     },
   };
 }

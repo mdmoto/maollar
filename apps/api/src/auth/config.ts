@@ -1,4 +1,5 @@
 import { ApiError } from "../protocol/registry.js";
+import type { OidcConfig } from "./oidc.js";
 
 /** 身份认证配置；密钥类（pepper）用 wrangler secret 注入，不写进仓库 */
 export type AuthConfig = {
@@ -12,6 +13,8 @@ export type AuthConfig = {
   /** 验证码哈希的额外密钥 */
   pepper: string;
   sessionDays: number;
+  /** Google / Apple 登录的 Client ID（公开值）；为空则该方式未启用 */
+  oidc: OidcConfig;
 };
 
 /** "adam=adam@example.com,ops=ops@example.com" → { "adam@example.com": "adam", … } */

@@ -13,13 +13,19 @@ export async function testDb() {
 
 export type Outbox = { to: string; subject: string; text: string }[];
 
-export function testServices(outbox: Outbox = [], intake: Services["intake"] = { agentName: "test intake", agentKey: null, extractor: null }): Services {
+export function testServices(
+  outbox: Outbox = [],
+  intake: Services["intake"] = { agentName: "test intake", agentKey: null, extractor: null },
+  oidcFetch?: typeof fetch,
+  stripe: Services["stripe"] = null,
+): Services {
   const mailer: Mailer = { send: async (m) => void outbox.push(m) };
   return {
     mediaBaseUrl: "https://media.test",
     fx: async (c) => (c === "CNY" ? { usdRate: "0.13812345", source: "test", at: "2026-12-03T00:00:00.000Z" } : null),
     mailer,
     files: memoryStore(),
+    stripe,
     intake,
     auth: {
       rpId: "localhost",
@@ -28,6 +34,7 @@ export function testServices(outbox: Outbox = [], intake: Services["intake"] = {
       admins: { "adam@maollar.test": "adam" },
       pepper: "test-pepper",
       sessionDays: 30,
+      oidc: { google: ["google-client.apps.googleusercontent.com"], apple: ["com.maollar.web"], ...(oidcFetch ? { fetch: oidcFetch } : {}) },
     },
   };
 }

@@ -62,6 +62,8 @@ export const paymentCaptured = z.object({
   orderId: ref,
   buyerRef: ref,
   provider: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  /** 支付渠道的付款编号（如 Stripe PaymentIntent），用于退款和对账 */
+  providerRef: z.string().max(100).optional(),
   /** 买家实付（USD，按支付时固定的汇率换算） */
   amountUsd: usd,
   /** 支付渠道实收手续费 */
@@ -253,7 +255,9 @@ const reversal: Rule<z.infer<typeof paymentReversed>> = {
     const share = (code: string) => prorate(sum(captured.filter((x) => x.code === code).map((x) => x.amount)), R, A);
     /** 基金与经营预算在本次退款额中的份额，即约 15% */
     const retained = share("capture.fund") + share("capture.ops");
-    const toBuyer = payer === "buyer" ? R - retained : R;
+    // 退给买家的钱按整分（支付渠道只能退到分），不足一分的零头留在经营预算
+    const CENT = 1_000_000n;
+    const toBuyer = ((payer === "buyer" ? R - retained : R) / CENT) * CENT;
 
     const clearing = acct.clearing(c.provider);
     const t: TransferSpec[] = [];

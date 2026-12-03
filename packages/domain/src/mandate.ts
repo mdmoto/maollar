@@ -15,7 +15,9 @@ export const PARTNER_STREAM = "partner";
 
 /** 各类委托人可以授予的权限 */
 export const GRANTABLE_SCOPES: Record<string, readonly string[]> = {
-  supplier: ["catalog.write"],
+  supplier: ["catalog.write", "orders.fulfil"],
+  /** 买家的 AI 可以替买家下单；付款仍由买家本人在付款页完成 */
+  buyer: ["orders.place"],
 };
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);

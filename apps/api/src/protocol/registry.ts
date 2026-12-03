@@ -1,6 +1,7 @@
 import type { Actor, Db } from "@maollar/core";
 import type { AuthConfig, Mailer } from "../auth/config.js";
 import type { FileStore } from "../files/store.js";
+import type { StripeClient } from "../integrations/stripe.js";
 import type { ListingExtractor } from "@maollar/domain";
 import { z } from "zod/v4";
 
@@ -17,6 +18,8 @@ export type Services = {
   auth: AuthConfig;
   mailer: Mailer;
   files: FileStore;
+  /** Stripe 收款；账号开通前为 null */
+  stripe: StripeClient | null;
   /** 平台素材识别 AI：模型未选定前 extractor 为 null */
   intake: { agentName: string; agentKey: string | null; extractor: ListingExtractor | null };
   fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
@@ -46,8 +49,8 @@ export type Operation<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.Z
   id: string;
   kind: "query" | "command";
   audience: readonly Audience[];
-  /** AI 调用时必须持有的授权范围（凭证里的 scopes） */
-  scope?: string;
+  /** AI 调用时必须持有的授权范围（凭证里的 scopes），给多个时持有其一即可 */
+  scope?: string | readonly string[];
   /** 写操作默认必须带幂等键；登录类操作除外 */
   idempotency?: "required" | "none";
   summary: { en: string; zh: string };
@@ -124,8 +127,11 @@ export function authorize(op: Operation, ctx: OpContext) {
   if (op.audience.includes("public")) return;
   if (!ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
   if (!op.audience.includes(ctx.actor.kind as Audience)) throw new ApiError(403, "FORBIDDEN", "not allowed for this caller");
-  if (ctx.actor.kind === "agent" && (!op.scope || !ctx.scopes?.includes(op.scope))) {
-    throw new ApiError(403, "SCOPE_REQUIRED", `the mandate does not grant ${op.scope ?? "this operation"}`);
+  if (ctx.actor.kind === "agent") {
+    const needed = op.scope === undefined ? [] : typeof op.scope === "string" ? [op.scope] : op.scope;
+    if (!needed.some((s) => ctx.scopes?.includes(s))) {
+      throw new ApiError(403, "SCOPE_REQUIRED", `the mandate does not grant ${needed.join(" or ") || "this operation"}`);
+    }
   }
 }
 

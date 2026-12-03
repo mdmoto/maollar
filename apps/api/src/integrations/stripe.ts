@@ -1,0 +1,122 @@
+import { formatAmount, parseAmount } from "@maollar/shared";
+
+/**
+ * Stripe：买家付款（Checkout Session）、收款通知验签、读取实收金额与手续费、退款。
+ * 统一用美元收款（是否用泰铢、里亚尔标价见 docs/07 A14）。
+ * 格式依据 Stripe 公开 API：表单编码请求、Stripe-Signature（t=…,v1=HMAC-SHA256(t.payload)）。
+ * 尚未用真实账号联调（docs/07 A7）。
+ */
+export type StripeConfig = {
+  secretKey: string;
+  webhookSecret: string;
+  /** 付款完成/取消后跳回的前端地址，{orderId} 会被替换 */
+  successUrl: string;
+  cancelUrl: string;
+  fetch?: typeof fetch;
+};
+
+const API = "https://api.stripe.com/v1";
+
+/** 美元金额（最多 8 位小数的字符串）→ 美分整数；不是整分时报错，避免静默取整 */
+export function toCents(usd: string): number {
+  const v = parseAmount(usd);
+  if (v % 1_000_000n !== 0n) throw new Error(`${usd} is not a whole number of cents`);
+  return Number(v / 1_000_000n);
+}
+export const fromCents = (cents: number) => formatAmount(BigInt(cents) * 1_000_000n);
+
+function form(params: Record<string, string | number>) {
+  return new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+}
+
+export function stripeClient(cfg: StripeConfig) {
+  const http = cfg.fetch ?? fetch;
+  async function call<T>(method: "GET" | "POST", path: string, params?: Record<string, string | number>, idempotencyKey?: string): Promise<T> {
+    const headers: Record<string, string> = { authorization: `Bearer ${cfg.secretKey}` };
+    if (method === "POST") headers["content-type"] = "application/x-www-form-urlencoded";
+    if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+    const res = await http(`${API}${path}`, { method, headers, ...(method === "POST" && params ? { body: form(params) } : {}) });
+    const body = (await res.json()) as T & { error?: { message?: string; code?: string } };
+    if (!res.ok) throw Object.assign(new Error(`stripe ${path}: ${body.error?.message ?? res.status}`), { stripeCode: body.error?.code });
+    return body;
+  }
+
+  return {
+    /** 为订单创建付款页；同一订单重复调用返回同一会话（幂等键） */
+    async createCheckout(order: {
+      orderId: string;
+      lines: { name: string; unitPriceUsd: string; qty: number }[];
+      shipping: { name: string; priceUsd: string }[];
+      email?: string | undefined;
+    }) {
+      const p: Record<string, string | number> = {
+        mode: "payment",
+        client_reference_id: order.orderId,
+        "metadata[orderId]": order.orderId,
+        "payment_intent_data[metadata][orderId]": order.orderId,
+        success_url: cfg.successUrl.replace("{orderId}", order.orderId),
+        cancel_url: cfg.cancelUrl.replace("{orderId}", order.orderId),
+      };
+      const items = [
+        ...order.lines.map((l) => ({ name: l.name, cents: toCents(l.unitPriceUsd), qty: l.qty })),
+        ...order.shipping.map((s) => ({ name: s.name, cents: toCents(s.priceUsd), qty: 1 })),
+      ];
+      items.forEach((it, i) => {
+        p[`line_items[${i}][price_data][currency]`] = "usd";
+        p[`line_items[${i}][price_data][unit_amount]`] = it.cents;
+        p[`line_items[${i}][price_data][product_data][name]`] = it.name;
+        p[`line_items[${i}][quantity]`] = it.qty;
+      });
+      if (order.email) p.customer_email = order.email;
+      const s = await call<{ id: string; url: string }>("POST", "/checkout/sessions", p, `checkout-${order.orderId}`);
+      return { sessionId: s.id, url: s.url };
+    },
+
+    /** 实收：从 PaymentIntent 的最新扣款读取结算交易（美元金额、手续费） */
+    async capturedAmounts(paymentIntentId: string) {
+      const pi = await call<{
+        id: string;
+        metadata?: { orderId?: string };
+        latest_charge?: { id: string; balance_transaction?: { amount: number; fee: number; currency: string; exchange_rate: number | null } };
+      }>("GET", `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`);
+      const bt = pi.latest_charge?.balance_transaction;
+      if (!bt) throw new Error("payment has no balance transaction yet");
+      if (bt.currency !== "usd") throw new Error(`settlement currency ${bt.currency} is not supported`);
+      return {
+        orderId: pi.metadata?.orderId ?? null,
+        chargeId: pi.latest_charge!.id,
+        amountUsd: fromCents(bt.amount),
+        feeUsd: fromCents(bt.fee),
+        exchangeRate: bt.exchange_rate,
+      };
+    },
+
+    async refund(paymentIntentId: string, amountUsd: string, idempotencyKey: string) {
+      const r = await call<{ id: string; status: string }>("POST", "/refunds", { payment_intent: paymentIntentId, amount: toCents(amountUsd) }, idempotencyKey);
+      return { refundId: r.id, status: r.status };
+    },
+
+    /** 验证收款通知签名（容忍 5 分钟时差），返回事件 */
+    async verifyWebhook(payload: string, header: string | null, now = Date.now()) {
+      if (!header) throw new Error("missing Stripe-Signature");
+      const parts = Object.fromEntries(
+        header.split(",").map((kv) => {
+          const i = kv.indexOf("=");
+          return [kv.slice(0, i).trim(), kv.slice(i + 1).trim()];
+        }),
+      );
+      const t = Number(parts.t);
+      const signatures = header.split(",").filter((kv) => kv.trim().startsWith("v1=")).map((kv) => kv.trim().slice(3));
+      if (!t || !signatures.length) throw new Error("malformed Stripe-Signature");
+      if (Math.abs(now / 1000 - t) > 300) throw new Error("webhook timestamp outside tolerance");
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(cfg.webhookSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${payload}`)));
+      const expected = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const ok = signatures.some((s) => s.length === expected.length && [...s].reduce((d, c, i) => d | (c.charCodeAt(0) ^ expected.charCodeAt(i)), 0) === 0);
+      if (!ok) throw new Error("webhook signature does not match");
+      return JSON.parse(payload) as { id: string; type: string; data: { object: Record<string, unknown> } };
+    },
+  };
+}
+
+export type StripeClient = ReturnType<typeof stripeClient>;

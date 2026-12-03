@@ -8,8 +8,10 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { buyerCommands, domainKernel } from "@maollar/domain";
 import { ApiError } from "../protocol/registry.js";
 import type { AuthConfig, Mailer } from "./config.js";
+import { verifyIdToken, type OidcProvider } from "./oidc.js";
 
 /**
  * 人的登录：邮箱验证码 → 会话；登录后可注册通行密钥，之后用通行密钥直接登录。
@@ -58,7 +60,7 @@ export async function accountsFor(db: Db, cfg: AuthConfig, emailRaw: string): Pr
 }
 
 /** 发送验证码。不论邮箱是否有账号都返回同样结果，避免被用来探测账号 */
-export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, emailRaw: string, now = new Date()) {
+export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, emailRaw: string, now = new Date(), signup = false) {
   const email = normalizeEmail(emailRaw);
   const { rows } = await db.query<{ created_at: string }>(
     "SELECT created_at FROM auth_codes WHERE email = $1 AND created_at > $2 ORDER BY created_at DESC",
@@ -68,7 +70,8 @@ export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, email
     throw new ApiError(429, "RATE_LIMITED", "please wait before requesting another code");
   }
   const accounts = await accountsFor(db, cfg, email);
-  if (accounts.length === 0) return { sent: true };
+  // 没有账号时只在买家注册（signup）时发送，避免被用来探测
+  if (accounts.length === 0 && !signup) return { sent: true };
   const code = randomCode();
   await db.query("INSERT INTO auth_codes (id, email, code_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)", [
     randomToken(),
@@ -109,7 +112,12 @@ export async function createSession(db: Db, cfg: AuthConfig, account: AccountCho
   return { token, expiresAt, account };
 }
 
-export async function verifyCode(db: Db, cfg: AuthConfig, input: { email: string; code: string; accountId?: string | undefined }, now = new Date()) {
+export async function verifyCode(
+  db: Db,
+  cfg: AuthConfig,
+  input: { email: string; code: string; accountId?: string | undefined; signup?: boolean | undefined },
+  now = new Date(),
+) {
   const email = normalizeEmail(input.email);
   // 失败次数必须在事务提交后保留，所以错误在事务外抛出（事务内抛错会把计数一起回滚）
   const result = await db.transaction(async (tx) => {
@@ -124,12 +132,20 @@ export async function verifyCode(db: Db, cfg: AuthConfig, input: { email: string
       await tx.query("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1", [row.id]);
       return { ok: false as const };
     }
-    const account = choose(await accountsFor(tx as Db, cfg, email), input.accountId);
+    const accounts = await accountsFor(tx as Db, cfg, email);
+    if (accounts.length === 0 && input.signup) {
+      await tx.query("UPDATE auth_codes SET consumed_at = $2 WHERE id = $1", [row.id, now.toISOString()]);
+      return { ok: true as const, signup: true as const };
+    }
+    const account = choose(accounts, input.accountId);
     await tx.query("UPDATE auth_codes SET consumed_at = $2 WHERE id = $1", [row.id, now.toISOString()]);
     return { ok: true as const, session: await createSession(tx as Db, cfg, account, "email_code", now) };
   });
   if (!result.ok) throw new ApiError(401, "INVALID_CREDENTIALS", "invalid e-mail or code");
-  return result.session;
+  if ("session" in result) return result.session;
+  // 首次登录即注册为买家（验证码已核销）
+  const { buyerRef } = await buyerCommands(domainKernel).register(db, { email, method: "email_code" });
+  return createSession(db, cfg, { accountId: `buyer:${buyerRef}`, kind: "buyer", principalId: buyerRef }, "email_code", now);
 }
 
 export type Session = { actor: Actor; email: string | null; accountId: string; tokenHash: string };
@@ -269,3 +285,49 @@ export async function passkeyLogin(db: Db, cfg: AuthConfig, input: { response: A
   const account = choose(await accountsFor(db, cfg, pk.email), input.accountId);
   return createSession(db, cfg, account, "passkey", now);
 }
+
+// ---------- Google / Apple 登录 ----------
+
+/** 平台签发一次性 nonce，前端放进提供方的登录请求里，防止盗来的 ID Token 被重放 */
+export async function oauthNonce(db: Db, now = new Date()) {
+  const nonce = randomToken();
+  await saveChallenge(db, nonce, "oauth", null, now);
+  return { nonce, expiresAt: new Date(now.getTime() + CHALLENGE_TTL_MS).toISOString() };
+}
+
+export async function oauthLogin(
+  db: Db,
+  cfg: AuthConfig,
+  input: { provider: OidcProvider; idToken: string; nonce: string; accountId?: string | undefined },
+  now = new Date(),
+) {
+  await takeChallenge(db, input.nonce, "oauth", now);
+  const who = await verifyIdToken(input.provider, input.idToken, cfg.oidc, input.nonce, now.getTime());
+
+  // 1. 已绑定过的身份
+  const { rows } = await db.query<{ account_id: string }>("SELECT account_id FROM identities WHERE provider = $1 AND subject = $2", [
+    who.provider,
+    who.subject,
+  ]);
+  if (rows[0]) {
+    const [kind, principalId] = rows[0].account_id.split(/:(.*)/s) as [string, string];
+    return createSession(db, cfg, { accountId: rows[0].account_id, kind, principalId }, who.provider, now);
+  }
+  // 2. 邮箱已验证且已有账号：可以登录这些账号；买家账号顺便绑定此身份
+  if (who.email && who.emailVerified) {
+    const accounts = await accountsFor(db, cfg, who.email);
+    if (accounts.length) {
+      const account = choose(accounts, input.accountId);
+      if (account.kind === "buyer") await buyerCommands(domainKernel).linkIdentity(db, account.principalId, { provider: who.provider, subject: who.subject });
+      return createSession(db, cfg, account, who.provider, now);
+    }
+  }
+  // 3. 新买家
+  const { buyerRef } = await buyerCommands(domainKernel).register(db, {
+    email: who.email && who.emailVerified ? who.email : undefined,
+    identity: { provider: who.provider, subject: who.subject },
+    method: who.provider,
+  });
+  return createSession(db, cfg, { accountId: `buyer:${buyerRef}`, kind: "buyer", principalId: buyerRef }, who.provider, now);
+}
+

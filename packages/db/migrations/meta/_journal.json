@@ -29,6 +29,20 @@
       "when": 1796276943025,
       "tag": "0003_files",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796279592468,
+      "tag": "0004_identities",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796279865508,
+      "tag": "0005_commerce",
+      "breakpoints": true
     }
   ]
 }

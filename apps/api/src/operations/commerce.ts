@@ -1,0 +1,325 @@
+import type { Actor } from "@maollar/core";
+import { domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingRule } from "@maollar/domain";
+import { z } from "zod/v4";
+import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
+
+/**
+ * 运费模板、下单、付款、发货、确认收货、退款。
+ * 买家本人或持 orders.place 授权的 AI 可以下单和生成付款页（付款由买家本人完成）；
+ * 商家本人或持 orders.fulfil 授权的 AI 可以查看自己的订单和登记发货。
+ */
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const market = z.enum(MARKETS).describe("Destination country: US, TH or SA");
+const items = z.array(z.object({ skuId: id, qty: z.number().int().min(1).max(100000) })).min(1).max(100);
+const seqOut = { seq: z.number().int() };
+const orders = (ctx: OpContext) => orderCommands(domainKernel, ctx.services.fx);
+const key = (ctx: OpContext) => ({ idempotencyKey: ctx.idempotencyKey });
+const parse = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
+
+// ---------- 运费模板 ----------
+
+const decimal = z.string().regex(/^\d+(\.\d{1,8})?$/);
+const ruleIn = z.object({
+  currency: z.enum(["CNY", "USD"]),
+  firstWeightKg: decimal,
+  firstPrice: decimal,
+  stepWeightKg: decimal,
+  stepPrice: decimal,
+  handlingDays: z.number().int().min(0).max(60),
+  transitDaysMin: z.number().int().min(1).max(90),
+  transitDaysMax: z.number().int().min(1).max(120),
+  carrier: z.string().max(100).optional(),
+});
+
+export const supplierSetShipping = defineOperation({
+  id: "supplier.setShipping",
+  kind: "command",
+  audience: ["supplier", "agent"],
+  scope: "catalog.write",
+  summary: {
+    en: "Declare the supplier's shipping cost to a destination: first weight + price, then price per additional step. Buyers pay this cost plus the payment fee, nothing more.",
+    zh: "声明发往某国的运费成本：首重价格加续重价格。买家支付的就是这个成本加支付手续费，不加价。",
+  },
+  input: z.object({ supplierId: id, market, rule: ruleIn }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => shippingCommands(domainKernel).declare(ctx.db(), ctx.actor!, { ...input, rule: shippingRule.parse(input.rule) }, key(ctx)),
+});
+
+export const supplierRemoveShipping = defineOperation({
+  id: "supplier.removeShipping",
+  kind: "command",
+  audience: ["supplier", "agent"],
+  scope: "catalog.write",
+  summary: { en: "Stop shipping to a destination.", zh: "停止发往某国。" },
+  input: z.object({ supplierId: id, market }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => shippingCommands(domainKernel).remove(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+// ---------- 下单 ----------
+
+const quoteOut = z.object({
+  market: z.string(),
+  lines: z.array(z.record(z.string(), z.unknown())),
+  shipping: z.array(z.record(z.string(), z.unknown())),
+  totals: z.object({ itemsUsd: z.string(), shippingUsd: z.string(), totalUsd: z.string() }),
+});
+
+export const ordersQuote = defineOperation({
+  id: "orders.quote",
+  kind: "query",
+  audience: ["public"],
+  summary: {
+    en: "Price a basket for a destination: zero-profit item prices, shipping at cost plus payment fee, delivery estimate per supplier. GET with ?items=[{\"skuId\":…,\"qty\":…}]&market=US",
+    zh: "按目的地计算购物篮：零利润商品价、运费成本加支付手续费、各商家的送达时间。",
+  },
+  input: z.object({ items: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), items), market }),
+  output: quoteOut,
+  handler: (input, ctx) => orders(ctx).quote(ctx.db(), input) as never,
+});
+
+const shipTo = z.object({
+  name: z.string().min(1).max(200),
+  line1: z.string().min(1).max(300),
+  line2: z.string().max(300).optional(),
+  city: z.string().min(1).max(100),
+  region: z.string().max(100).optional(),
+  postalCode: z.string().max(20).optional(),
+  country: market,
+  phone: z.string().max(50).optional(),
+  email: z.email().optional(),
+});
+
+export const ordersPlace = defineOperation({
+  id: "orders.place",
+  kind: "command",
+  audience: ["buyer", "agent"],
+  scope: "orders.place",
+  summary: {
+    en: "Place an order. Prices are recomputed on the server. The address stays private. Payment is completed by the buyer (payments.checkout).",
+    zh: "下单。价格在服务端重新计算，地址只存私密部分。付款由买家本人完成（payments.checkout）。",
+  },
+  input: z.object({ items, shipTo }),
+  output: z.object({ orderId: id, totals: z.object({ itemsUsd: z.string(), shippingUsd: z.string(), totalUsd: z.string() }), ...seqOut }),
+  handler: (input, ctx) => orders(ctx).place(ctx.db(), ctx.actor!, input as never, key(ctx)),
+});
+
+/** 谁能看订单：买家本人（及其 AI）、订单上的商家（及其 AI）、管理员 */
+async function canSee(ctx: OpContext, orderId: string): Promise<{ order: Record<string, unknown>; asSupplier: string | null }> {
+  const actor = ctx.actor as Actor;
+  const { rows } = await ctx.db().query<Record<string, unknown>>("SELECT * FROM orders_view WHERE id = $1", [orderId]);
+  const order = rows[0];
+  if (!order) throw new ApiError(404, "NOT_FOUND", "order not found");
+  if (actor.kind === "admin") return { order, asSupplier: null };
+  const principal = actor.kind === "agent" ? actor.onBehalfOf ?? "" : `${actor.kind}:${actor.id}`;
+  if (principal === `buyer:${order.buyer_ref}`) return { order, asSupplier: null };
+  if (principal.startsWith("supplier:")) {
+    const supplierId = principal.slice(9);
+    const { rows: s } = await ctx.db().query("SELECT 1 FROM order_suppliers WHERE order_id = $1 AND supplier_id = $2", [orderId, supplierId]);
+    if (s.length) return { order, asSupplier: supplierId };
+  }
+  throw new ApiError(404, "NOT_FOUND", "order not found");
+}
+
+function present(order: Record<string, unknown>, contact: unknown, asSupplier: string | null) {
+  const lines = parse<{ supplierId: string }[]>(order.lines);
+  const shipping = parse<{ supplierId: string }[]>(order.shipping);
+  const shipments = parse<{ supplierId: string }[]>(order.shipments);
+  // 商家只看到自己的明细
+  const mine = <T extends { supplierId: string }>(xs: T[]) => (asSupplier ? xs.filter((x) => x.supplierId === asSupplier) : xs);
+  return {
+    orderId: String(order.id),
+    status: String(order.status),
+    market: String(order.market),
+    lines: mine(lines),
+    shipping: mine(shipping),
+    shipments: mine(shipments),
+    totals: asSupplier ? null : parse(order.totals),
+    payment: asSupplier ? null : parse(order.payment),
+    refunds: asSupplier ? [] : parse(order.refunds),
+    shipTo: (parse<{ shipTo?: unknown }>(contact)?.shipTo ?? null) as unknown,
+    placedAt: new Date(order.placed_at as string).toISOString(),
+  };
+}
+
+const orderOut = z.object({
+  orderId: id,
+  status: z.string(),
+  market: z.string(),
+  lines: z.array(z.unknown()),
+  shipping: z.array(z.unknown()),
+  shipments: z.array(z.unknown()),
+  totals: z.unknown(),
+  payment: z.unknown(),
+  refunds: z.unknown(),
+  shipTo: z.unknown(),
+  placedAt: z.string(),
+});
+
+export const ordersGet = defineOperation({
+  id: "orders.get",
+  kind: "query",
+  audience: ["buyer", "supplier", "admin", "agent"],
+  scope: ["orders.place", "orders.fulfil"],
+  summary: { en: "An order. Suppliers see only their own lines and the delivery address.", zh: "订单详情。商家只看到自己的明细和收货地址。" },
+  input: z.object({ orderId: id }),
+  output: orderOut,
+  async handler(input, ctx) {
+    const { order, asSupplier } = await canSee(ctx, input.orderId);
+    const { rows } = await ctx.db().query<{ contact: unknown }>("SELECT contact FROM order_contacts WHERE order_id = $1", [input.orderId]);
+    return present(order, rows[0]?.contact ?? null, asSupplier);
+  },
+});
+
+export const ordersListMine = defineOperation({
+  id: "orders.listMine",
+  kind: "query",
+  audience: ["buyer", "agent"],
+  scope: "orders.place",
+  summary: { en: "The buyer's orders, newest first.", zh: "买家的订单，最新的在前。" },
+  input: z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }),
+  output: z.object({ items: z.array(z.object({ orderId: id, status: z.string(), totalUsd: z.string(), placedAt: z.string() })) }),
+  async handler(input, ctx) {
+    const actor = ctx.actor!;
+    const buyerRef = actor.kind === "buyer" ? actor.id : actor.onBehalfOf?.startsWith("buyer:") ? actor.onBehalfOf.slice(6) : null;
+    if (!buyerRef) throw new ApiError(403, "FORBIDDEN", "buyers only");
+    const { rows } = await ctx.db().query<Record<string, unknown>>("SELECT id, status, totals, placed_at FROM orders_view WHERE buyer_ref = $1 ORDER BY updated_seq DESC LIMIT $2", [buyerRef, input.limit]);
+    return { items: rows.map((r) => ({ orderId: String(r.id), status: String(r.status), totalUsd: String(parse<{ totalUsd: string }>(r.totals).totalUsd), placedAt: new Date(r.placed_at as string).toISOString() })) };
+  },
+});
+
+export const ordersListForSupplier = defineOperation({
+  id: "orders.listForSupplier",
+  kind: "query",
+  audience: ["supplier", "agent"],
+  scope: "orders.fulfil",
+  summary: { en: "Orders containing this supplier's products; status=paid lists what needs shipping.", zh: "包含本商家商品的订单；status=paid 即待发货。" },
+  input: z.object({ supplierId: id, status: z.enum(["paid", "shipped", "delivered", "refunded", "placed", "cancelled"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }),
+  output: z.object({ items: z.array(z.object({ orderId: id, status: z.string(), market: z.string(), placedAt: z.string() })) }),
+  async handler(input, ctx) {
+    const actor = ctx.actor!;
+    const own = (actor.kind === "supplier" && actor.id === input.supplierId) || (actor.kind === "agent" && actor.onBehalfOf === `supplier:${input.supplierId}`);
+    if (!own) throw new ApiError(403, "FORBIDDEN", "not acting for this supplier");
+    const { rows } = await ctx.db().query<Record<string, unknown>>(
+      `SELECT o.id, o.status, o.market, o.placed_at FROM orders_view o JOIN order_suppliers s ON s.order_id = o.id
+        WHERE s.supplier_id = $1 AND ($2::text IS NULL OR o.status = $2) ORDER BY o.updated_seq DESC LIMIT $3`,
+      [input.supplierId, input.status ?? null, input.limit],
+    );
+    return { items: rows.map((r) => ({ orderId: String(r.id), status: String(r.status), market: String(r.market), placedAt: new Date(r.placed_at as string).toISOString() })) };
+  },
+});
+
+export const ordersCancel = defineOperation({
+  id: "orders.cancel",
+  kind: "command",
+  audience: ["buyer"],
+  summary: { en: "Cancel an unpaid order.", zh: "取消未付款的订单。" },
+  input: z.object({ orderId: id }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => orders(ctx).cancel(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+export const ordersMarkShipped = defineOperation({
+  id: "orders.markShipped",
+  kind: "command",
+  audience: ["supplier", "agent"],
+  scope: "orders.fulfil",
+  summary: { en: "Record that this supplier's part of the order has shipped, with carrier and tracking number.", zh: "登记本商家的部分已发货，附物流公司和单号。" },
+  input: z.object({ orderId: id, supplierId: id, carrier: z.string().min(1).max(100), trackingNumber: z.string().min(1).max(100) }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => orders(ctx).markShipped(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+export const ordersConfirmDelivery = defineOperation({
+  id: "orders.confirmDelivery",
+  kind: "command",
+  audience: ["buyer"],
+  summary: { en: "The buyer confirms delivery; this releases the Maocoin reward.", zh: "买家确认收货，解冻 Maocoin 奖励。" },
+  input: z.object({ orderId: id }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => orders(ctx).confirmDelivery(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+// ---------- 付款与退款 ----------
+
+export const paymentsCheckout = defineOperation({
+  id: "payments.checkout",
+  kind: "command",
+  idempotency: "none",
+  audience: ["buyer", "agent"],
+  scope: "orders.place",
+  summary: {
+    en: "Get the payment page for an order. An agent can fetch it, but the buyer pays there in person.",
+    zh: "获取订单的付款页面。AI 可以获取，但必须由买家本人在页面上付款。",
+  },
+  input: z.object({ orderId: id }),
+  output: z.object({ url: z.string(), sessionId: z.string() }),
+  async handler(input, ctx) {
+    const stripe = ctx.services.stripe;
+    if (!stripe) throw new ApiError(503, "PAYMENTS_UNAVAILABLE", "payments are not configured yet");
+    const { order } = await canSee(ctx, input.orderId);
+    if (ctx.actor!.kind !== "admin" && !(ctx.actor!.kind === "buyer" || ctx.actor!.onBehalfOf === `buyer:${order.buyer_ref}`)) {
+      throw new ApiError(403, "FORBIDDEN", "only the buyer pays");
+    }
+    if (order.status !== "placed") throw new ApiError(409, "INVALID_STATE", `order is ${order.status}`);
+    const lines = parse<{ skuId: string; unitPriceUsd: string; qty: number }[]>(order.lines);
+    const shipping = parse<{ supplierId: string; priceUsd: string }[]>(order.shipping);
+    const { rows } = await ctx.db().query<{ contact: unknown }>("SELECT contact FROM order_contacts WHERE order_id = $1", [input.orderId]);
+    const email = parse<{ shipTo?: { email?: string } }>(rows[0]?.contact)?.shipTo?.email;
+    return stripe.createCheckout({
+      orderId: input.orderId,
+      lines: lines.map((l) => ({ name: `Maollar ${l.skuId}`, unitPriceUsd: l.unitPriceUsd, qty: l.qty })),
+      shipping: shipping.map((s, i) => ({ name: `Shipping ${i + 1}`, priceUsd: s.priceUsd })),
+      email,
+    });
+  },
+});
+
+export const ordersRefund = defineOperation({
+  id: "orders.refund",
+  kind: "command",
+  audience: ["admin"],
+  summary: {
+    en: "Refund after deciding who is at fault (docs/03): records the refund in the ledger, then refunds the buyer through the payment provider.",
+    zh: "判定责任后退款（规则见 docs/03）：先记账，再通过支付渠道退给买家。",
+  },
+  input: z.object({
+    orderId: id,
+    amountUsd: z.string().regex(/^\d+(\.\d{1,2})?$/),
+    liability: z.enum(["buyer", "supplier", "platform"]),
+    unconditionalPromise: z.boolean().optional(),
+    supplierId: id.optional(),
+    reason: z.string().max(200).optional(),
+  }),
+  output: z.object({ seq: z.number().int(), toBuyerUsd: z.string(), providerRefund: z.object({ refundId: z.string(), status: z.string() }).nullable() }),
+  async handler(input, ctx) {
+    const stripe = ctx.services.stripe;
+    const { order } = await canSee(ctx, input.orderId);
+    const payment = parse<{ provider: string; providerRef: string | null } | null>(order.payment);
+    const r = await refundOrder(ctx.db(), domainKernel, ctx.actor!, input, key(ctx));
+    if (!payment || payment.provider !== "stripe" || !payment.providerRef || !stripe || r.toBuyerUsd === "0.00000000") return { seq: r.seq, toBuyerUsd: r.toBuyerUsd, providerRefund: null };
+    try {
+      const refund = await stripe.refund(payment.providerRef, r.toBuyerUsd, `refund-${r.seq}`);
+      return { seq: r.seq, toBuyerUsd: r.toBuyerUsd, providerRefund: refund };
+    } catch (e) {
+      // 账已记、钱未退：用同一幂等键重试即可（docs/07 B18 对账任务）
+      throw new ApiError(502, "PROVIDER_REFUND_FAILED", `ledger updated but Stripe refund failed; retry with the same Idempotency-Key`, { seq: r.seq, error: (e as Error).message });
+    }
+  },
+});
+
+export const COMMERCE_OPERATIONS = [
+  supplierSetShipping,
+  supplierRemoveShipping,
+  ordersQuote,
+  ordersPlace,
+  ordersGet,
+  ordersListMine,
+  ordersListForSupplier,
+  ordersCancel,
+  ordersMarkShipped,
+  ordersConfirmDelivery,
+  paymentsCheckout,
+  ordersRefund,
+] as const;

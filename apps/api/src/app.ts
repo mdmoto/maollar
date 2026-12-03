@@ -2,6 +2,7 @@ import type { Db } from "@maollar/core";
 import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { Hono, type Context } from "hono";
 import { ownerOf, saveFile } from "./files/service.js";
+import { captureOrder, domainKernel } from "@maollar/domain";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
 import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
@@ -118,6 +119,45 @@ export function createApp(deps: AppDeps) {
     });
   });
   mountRest(app, deps.operations, ctx as never);
+
+  // Stripe 收款通知：先验签，再记账；记账失败返回 500 让 Stripe 重试（同一笔付款幂等）
+  app.post("/webhooks/stripe", async (c) => {
+    const x = c.get("ctx");
+    const stripe = x.services.stripe;
+    if (!stripe) return c.json({ error: { code: "PAYMENTS_UNAVAILABLE", message: "payments are not configured" } }, 503);
+    const payload = await c.req.text();
+    let event: Awaited<ReturnType<typeof stripe.verifyWebhook>>;
+    try {
+      event = await stripe.verifyWebhook(payload, c.req.header("stripe-signature") ?? null);
+    } catch (e) {
+      return c.json({ error: { code: "INVALID_SIGNATURE", message: (e as Error).message } }, 400);
+    }
+    const obj = event.data.object;
+    let paymentIntentId: string | null = null;
+    if (event.type === "checkout.session.completed" && obj.payment_status === "paid") paymentIntentId = String(obj.payment_intent);
+    if (event.type === "payment_intent.succeeded") paymentIntentId = String(obj.id);
+    if (!paymentIntentId) return c.json({ received: true, ignored: event.type });
+    try {
+      const paid = await stripe.capturedAmounts(paymentIntentId);
+      if (!paid.orderId) return c.json({ received: true, ignored: "no orderId" });
+      const r = await captureOrder(x.db(), domainKernel, {
+        orderId: paid.orderId,
+        provider: "stripe",
+        providerRef: paymentIntentId,
+        amountUsd: paid.amountUsd,
+        providerFeeUsd: paid.feeUsd,
+        idempotencyKey: `pi:${paymentIntentId}`,
+      });
+      return c.json({ received: true, ...r });
+    } catch (e) {
+      const { status, body } = toErrorBody(e);
+      // 临时错误（服务故障、并发冲突）返回 500 让 Stripe 重试；业务上不可能成功的（如订单不存在、重复付款）不重试，
+      // 记录下来人工处理（docs/07 B19）
+      const retry = status >= 500 || body.error.code === "CONCURRENCY_CONFLICT";
+      console.error(JSON.stringify({ webhook: "stripe", event: event.id, ...body.error }));
+      return c.json(body, retry ? 500 : 200);
+    }
+  });
 
   app.get("/v1/openapi.json", (c) => c.json(openApiDocument(deps.operations, new URL(c.req.url).origin, SOURCE_URL)));
 

@@ -1,6 +1,8 @@
 import { domainKernel, mandateCommands, partnerCommands } from "@maollar/domain";
 import { z } from "zod/v4";
 import {
+  oauthLogin,
+  oauthNonce,
   passkeyLogin,
   passkeyLoginOptions,
   passkeyRegister,
@@ -33,9 +35,9 @@ export const authRequestCode = defineOperation({
   idempotency: "none",
   audience: ["public"],
   summary: { en: "E-mail a six-digit sign-in code.", zh: "发送六位数登录验证码到邮箱。" },
-  input: z.object({ email: z.email().max(200) }),
+  input: z.object({ email: z.email().max(200), signup: z.boolean().optional().describe("Buyers: true to create an account on first sign-in") }),
   output: z.object({ sent: z.literal(true) }),
-  handler: (input, ctx) => requestCode(ctx.db(), ctx.services.auth, ctx.services.mailer, input.email) as Promise<{ sent: true }>,
+  handler: (input, ctx) => requestCode(ctx.db(), ctx.services.auth, ctx.services.mailer, input.email, new Date(), input.signup ?? false) as Promise<{ sent: true }>,
 });
 
 export const authVerifyCode = defineOperation({
@@ -47,9 +49,34 @@ export const authVerifyCode = defineOperation({
     en: "Exchange the e-mailed code for a session. If the e-mail has several accounts, pass accountId (the error lists them).",
     zh: "用邮箱验证码换取会话。同一邮箱有多个身份时需指定 accountId（错误信息会列出）。",
   },
-  input: z.object({ email: z.email(), code: z.string().regex(/^\d{6}$/), accountId: z.string().max(100).optional() }),
+  input: z.object({ email: z.email(), code: z.string().regex(/^\d{6}$/), accountId: z.string().max(100).optional(), signup: z.boolean().optional() }),
   output: sessionOut,
   handler: (input, ctx) => verifyCode(ctx.db(), ctx.services.auth, input),
+});
+
+export const authOauthNonce = defineOperation({
+  id: "auth.oauthNonce",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: { en: "One-time nonce to put into the Google or Apple sign-in request.", zh: "Google / Apple 登录用的一次性 nonce。" },
+  input: z.object({}),
+  output: z.object({ nonce: z.string(), expiresAt: z.string() }),
+  handler: (_input, ctx) => oauthNonce(ctx.db()),
+});
+
+export const authOauthLogin = defineOperation({
+  id: "auth.oauthLogin",
+  kind: "command",
+  idempotency: "none",
+  audience: ["public"],
+  summary: {
+    en: "Sign in with Google or Apple using the ID token from the provider. Creates a buyer account on first sign-in.",
+    zh: "用 Google 或 Apple 的 ID Token 登录；首次登录自动注册为买家。",
+  },
+  input: z.object({ provider: z.enum(["google", "apple"]), idToken: z.string().max(8000), nonce: z.string().max(100), accountId: z.string().max(100).optional() }),
+  output: sessionOut,
+  handler: (input, ctx) => oauthLogin(ctx.db(), ctx.services.auth, input),
 });
 
 export const authPasskeyRegisterOptions = defineOperation({
@@ -191,6 +218,8 @@ export const partnerRegister = defineOperation({
 export const IDENTITY_OPERATIONS = [
   authRequestCode,
   authVerifyCode,
+  authOauthNonce,
+  authOauthLogin,
   authPasskeyRegisterOptions,
   authPasskeyRegister,
   authPasskeyLoginOptions,
