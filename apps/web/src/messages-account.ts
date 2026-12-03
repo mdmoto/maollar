@@ -109,6 +109,15 @@ export const accountEn = {
   "error.ALREADY_BOUND": "A payout address is already bound.",
   "error.INVALID_LINK": "This link is invalid or has expired.",
   "error.EMAIL_REQUIRED": "Add an e-mail address to your account first.",
+  "limits.legend": "Spending limit",
+  "limits.perOrder": "Per order (USD)",
+  "limits.total": "In total (USD)",
+  "limits.note": "Leave empty for no limit. Amounts include shipping. You'll get an e-mail each time it places an order, and you still pay every order yourself.",
+  "limits.none": "No spending limit",
+  "limits.spent": "Ordered {spent} of {total}",
+  "limits.spentOpen": "Ordered {spent} so far",
+  "limits.perOrderShow": "up to {amount} per order",
+  "error.MANDATE_LIMIT": "That's over the spending limit you set for this assistant.",
 } as const;
 
 type Keys = keyof typeof accountEn;
@@ -220,6 +229,15 @@ export const accountTh: Record<Keys, string> = {
   "error.ALREADY_BOUND": "ผูกที่อยู่รับเหรียญไว้แล้ว",
   "error.INVALID_LINK": "ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว",
   "error.EMAIL_REQUIRED": "เพิ่มอีเมลในบัญชีของคุณก่อน",
+  "limits.legend": "วงเงิน",
+  "limits.perOrder": "ต่อคำสั่งซื้อ (USD)",
+  "limits.total": "รวมทั้งหมด (USD)",
+  "limits.note": "เว้นว่างไว้หากไม่จำกัด จำนวนเงินรวมค่าส่ง คุณจะได้รับอีเมลทุกครั้งที่สั่งซื้อ และคุณยังต้องชำระเงินทุกคำสั่งซื้อด้วยตัวเอง",
+  "limits.none": "ไม่จำกัดวงเงิน",
+  "limits.spent": "สั่งไปแล้ว {spent} จาก {total}",
+  "limits.spentOpen": "สั่งไปแล้ว {spent}",
+  "limits.perOrderShow": "ไม่เกิน {amount} ต่อคำสั่งซื้อ",
+  "error.MANDATE_LIMIT": "เกินวงเงินที่คุณตั้งไว้สำหรับผู้ช่วยนี้",
 };
 
 export const accountAr: Record<Keys, string> = {
@@ -329,4 +347,13 @@ export const accountAr: Record<Keys, string> = {
   "error.ALREADY_BOUND": "تم ربط عنوان استلام بالفعل.",
   "error.INVALID_LINK": "هذا الرابط غير صالح أو منتهي الصلاحية.",
   "error.EMAIL_REQUIRED": "أضف بريدًا إلكترونيًا إلى حسابك أولًا.",
+  "limits.legend": "حد الإنفاق",
+  "limits.perOrder": "لكل طلب (USD)",
+  "limits.total": "الإجمالي (USD)",
+  "limits.note": "اتركه فارغًا دون حد. المبالغ تشمل الشحن. ستصلك رسالة كلما قدّم طلبًا، وتبقى أنت من يدفع كل طلب.",
+  "limits.none": "دون حد للإنفاق",
+  "limits.spent": "طلبات بقيمة {spent} من {total}",
+  "limits.spentOpen": "طلبات بقيمة {spent} حتى الآن",
+  "limits.perOrderShow": "حتى {amount} لكل طلب",
+  "error.MANDATE_LIMIT": "هذا يتجاوز حد الإنفاق الذي وضعته لهذا المساعد.",
 };

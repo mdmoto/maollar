@@ -1,4 +1,4 @@
-import { domainKernel, mandateCommands, partnerCommands } from "@maollar/domain";
+import { domainKernel, mandateCommands, mandateSpentUsd, partnerCommands } from "@maollar/domain";
 import { z } from "zod/v4";
 import {
   oauthLogin,
@@ -168,7 +168,17 @@ const mandateOut = z.object({
   scopes: z.array(z.string()),
   expiresAt: z.string(),
   revokedAt: z.string().nullable(),
+  limits: z.object({ perOrderUsd: z.string().optional(), totalUsd: z.string().optional() }).nullable().describe("Spending limits the buyer set, in USD"),
+  spentUsd: z.string().optional().describe("Orders placed with this mandate, not counting cancelled ones"),
 });
+
+const limitsIn = z
+  .object({
+    perOrderUsd: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+    totalUsd: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  })
+  .optional()
+  .describe("Buyer only: the most the AI may spend per order and in total (USD, including shipping). Omit for no limit.");
 
 export const mandateIssue = defineOperation({
   id: "mandate.issue",
@@ -183,6 +193,7 @@ export const mandateIssue = defineOperation({
     agentKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/).describe("Raw 32-byte Ed25519 public key, base64url"),
     scopes: z.array(z.string()).min(1).max(10).describe("Supplier: catalog.write"),
     expiresInDays: z.number().int().min(1).max(365).default(90),
+    limits: limitsIn,
   }),
   output: z.object({ mandateId: z.string(), agentId: z.string(), expiresAt: z.string(), seq: z.number().int() }),
   handler: (input, ctx) => mandateCommands(domainKernel).issue(ctx.db(), ctx.actor!, input, { idempotencyKey: ctx.idempotencyKey }),
@@ -205,7 +216,10 @@ export const mandateList = defineOperation({
   summary: { en: "My mandates.", zh: "我签发的授权凭证。" },
   input: z.object({}),
   output: z.object({ items: z.array(mandateOut) }),
-  handler: async (_input, ctx) => ({ items: await mandateCommands(domainKernel).list(ctx.db(), ctx.actor!) }),
+  async handler(_input, ctx) {
+    const items = await mandateCommands(domainKernel).list(ctx.db(), ctx.actor!);
+    return { items: await Promise.all(items.map(async (m) => (m.principal.startsWith("buyer:") ? { ...m, spentUsd: await mandateSpentUsd(ctx.db(), m.mandateId) } : m))) };
+  },
 });
 
 // ---------- OAuth 同意页（买家端用；AI 本身走 /oauth/* 标准端点） ----------
@@ -229,7 +243,7 @@ export const oauthApprove = defineOperation({
     en: "The buyer allows an AI assistant to act within the requested rights; this issues a public mandate the buyer can revoke.",
     zh: "买家同意 AI 助手在所请求的权限内办事：签发一张公开的授权凭证，买家可随时撤销。",
   },
-  input: z.object({ requestId: z.string().max(100), expiresInDays: z.number().int().min(1).max(365).default(30) }),
+  input: z.object({ requestId: z.string().max(100), expiresInDays: z.number().int().min(1).max(365).default(30), limits: limitsIn }),
   output: z.object({ redirectUrl: z.string(), mandateId: z.string() }),
   handler: (input, ctx) => approveRequest(ctx.db(), ctx.actor!, input),
 });

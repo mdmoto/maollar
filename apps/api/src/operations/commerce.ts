@@ -1,6 +1,7 @@
 import type { Actor } from "@maollar/core";
 import { anyShippingRule, domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
+import { noticeAgentOrder } from "../auth/notices.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -118,12 +119,22 @@ export const ordersPlace = defineOperation({
   audience: ["buyer", "agent"],
   scope: "orders.place",
   summary: {
-    en: "Place an order. Prices are recomputed on the server. The address stays private. Payment is completed by the buyer (payments.checkout).",
-    zh: "下单。价格在服务端重新计算，地址只存私密部分。付款由买家本人完成（payments.checkout）。",
+    en: "Place an order. Prices are recomputed on the server. The address stays private. An agent must stay within the buyer's limits for its mandate, and the buyer is e-mailed at once. Payment is completed by the buyer (payments.checkout).",
+    zh: "下单。价格在服务端重新计算，地址只存私密部分。AI 下单不得超过买家给这张凭证设的额度，并会立即邮件通知买家。付款由买家本人完成（payments.checkout）。",
   },
   input: z.object({ items, shipTo }),
   output: z.object({ orderId: id, totals: z.object({ itemsUsd: z.string(), shippingUsd: z.string(), totalUsd: z.string() }), ...seqOut }),
-  handler: (input, ctx) => orders(ctx).place(ctx.db(), ctx.actor!, input as never, key(ctx)),
+  async handler(input, ctx) {
+    const r = await orders(ctx).place(ctx.db(), ctx.actor!, input as never, key(ctx));
+    const a = ctx.actor!;
+    // AI 下单：马上通知买家本人去确认、付款（发信失败不影响下单）
+    if (a.kind === "agent" && a.mandateId && a.onBehalfOf?.startsWith("buyer:")) {
+      await noticeAgentOrder(ctx, { buyerRef: a.onBehalfOf.slice(6), mandateId: a.mandateId, orderId: r.orderId, totalUsd: r.totals.totalUsd }).catch((e) =>
+        console.warn(JSON.stringify({ job: "agent-order-notice", orderId: r.orderId, error: String(e) })),
+      );
+    }
+    return r;
+  },
 });
 
 /** 谁能看订单：买家本人（及其 AI）、订单上的商家（及其 AI）、管理员 */

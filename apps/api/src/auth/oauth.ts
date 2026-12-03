@@ -176,7 +176,11 @@ export async function describeRequest(db: Db, requestId: string) {
 }
 
 /** 买家同意：签发授权凭证（公开记录），生成一次性授权码，返回跳回 AI 的地址 */
-export async function approveRequest(db: Db, actor: Actor, input: { requestId: string; expiresInDays: number }) {
+export async function approveRequest(
+  db: Db,
+  actor: Actor,
+  input: { requestId: string; expiresInDays: number; limits?: { perOrderUsd?: string | undefined; totalUsd?: string | undefined } | undefined },
+) {
   if (actor.kind !== "buyer") throw new ApiError(403, "FORBIDDEN", "only the buyer can approve");
   const r = await pending(db, input.requestId);
   const mandate = await mandateCommands(domainKernel).issue(db, actor, {
@@ -184,6 +188,7 @@ export async function approveRequest(db: Db, actor: Actor, input: { requestId: s
     oauthClientId: r.clientId,
     scopes: r.scopes,
     expiresInDays: input.expiresInDays,
+    limits: input.limits,
   });
   const code = random();
   const { rows } = await db.query(

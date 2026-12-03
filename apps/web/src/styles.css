@@ -1614,3 +1614,12 @@ li.mandate {
   border-color: var(--ink-faint);
   color: var(--ink-soft);
 }
+
+/* AI 额度 */
+fieldset.limits {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}

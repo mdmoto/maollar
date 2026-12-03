@@ -17,7 +17,8 @@ export type DomainErrorCode =
   | "EXCHANGE_PAUSED"
   | "EXCHANGE_ON_HOLD"
   | "EXCHANGE_LIMIT"
-  | "INSUFFICIENT_MAOCOIN";
+  | "INSUFFICIENT_MAOCOIN"
+  | "MANDATE_LIMIT";
 
 const STATUS: Record<DomainErrorCode, number> = {
   NOT_FOUND: 404,
@@ -34,6 +35,7 @@ const STATUS: Record<DomainErrorCode, number> = {
   EXCHANGE_ON_HOLD: 423,
   EXCHANGE_LIMIT: 422,
   INSUFFICIENT_MAOCOIN: 422,
+  MANDATE_LIMIT: 422,
 };
 
 export class DomainError extends Error {

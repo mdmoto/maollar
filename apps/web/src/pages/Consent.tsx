@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { command, query } from "../api";
+import { LimitsFields, limitsInput, type LimitValues } from "../components/Limits";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 import { useSession } from "../session";
@@ -20,6 +21,7 @@ export function Consent() {
   const [gone, setGone] = useState(false);
   const [days, setDays] = useState(30);
   const [busy, setBusy] = useState(false);
+  const [limits, setLimits] = useState<LimitValues>({ perOrderUsd: "", totalUsd: "" });
 
   useEffect(() => {
     if (!me || !requestId) return;
@@ -34,7 +36,7 @@ export function Consent() {
     setError(null);
     try {
       const r = allow
-        ? await command<{ redirectUrl: string }>("oauth.approve", { requestId, expiresInDays: days })
+        ? await command<{ redirectUrl: string }>("oauth.approve", { requestId, expiresInDays: days, limits: limitsInput(limits) })
         : await command<{ redirectUrl: string }>("oauth.deny", { requestId });
       window.location.assign(r.redirectUrl);
     } catch (e) {
@@ -82,6 +84,7 @@ export function Consent() {
           ))}
         </div>
       </fieldset>
+      {req.scopes.some((s) => s === "orders.place" || s === "wallet.pay") && <LimitsFields value={limits} onChange={setLimits} />}
       <div className="consent-actions">
         <button type="button" onClick={() => void answer(true)} disabled={busy}>
           {busy ? t("consent.sending") : t("consent.allow")}

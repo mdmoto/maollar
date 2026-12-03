@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { API_BASE, command, query } from "../api";
+import { LimitsFields, limitsInput, type LimitValues } from "../components/Limits";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 import { useSession } from "../session";
@@ -12,6 +13,8 @@ type Mandate = {
   expiresAt: string;
   revokedAt: string | null;
   oauthClientId: string | null;
+  limits: { perOrderUsd?: string; totalUsd?: string } | null;
+  spentUsd?: string;
 };
 type Issued = {
   mandateId: string;
@@ -75,7 +78,7 @@ function Copy({ text }: { text: string }) {
 }
 
 export function Assistants() {
-  const { t, date, explain } = useI18n();
+  const { t, date, explain, usd } = useI18n();
   const { me } = useSession();
   const [mandates, setMandates] = useState<Mandate[] | null>(null);
   const [name, setName] = useState("");
@@ -85,6 +88,7 @@ export function Assistants() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
+  const [limits, setLimits] = useState<LimitValues>({ perOrderUsd: "", totalUsd: "" });
   const canGenerate = typeof crypto !== "undefined" && "subtle" in crypto;
 
   const load = () =>
@@ -131,6 +135,7 @@ export function Assistants() {
           agentKey,
           scopes: ["orders.place"],
           expiresInDays: days,
+          limits: limitsInput(limits),
         },
       );
       // 给 AI 的凭证：按 RFC 9421 签名，keyid 填 mandateId
@@ -328,6 +333,7 @@ export function Assistants() {
                     ))}
                   </div>
                 </fieldset>
+                <LimitsFields value={limits} onChange={setLimits} />
                 <div>
                   <button disabled={busy || !name.trim()}>
                     {t("ai.authorize")}
@@ -387,6 +393,14 @@ export function Assistants() {
                           .join(", "),
                       })}{" "}
                       · {t("ai.expires", { date: date(m.expiresAt) })}
+                    </p>
+                    <p className="xs muted">
+                      {m.limits?.totalUsd
+                        ? t("limits.spent", { spent: usd(m.spentUsd ?? "0"), total: usd(m.limits.totalUsd) })
+                        : m.limits?.perOrderUsd
+                          ? t("limits.spentOpen", { spent: usd(m.spentUsd ?? "0") })
+                          : t("limits.none")}
+                      {m.limits?.perOrderUsd && ` · ${t("limits.perOrderShow", { amount: usd(m.limits.perOrderUsd) })}`}
                     </p>
                     <p className="xs muted">
                       {m.oauthClientId ? t("ai.via.oauth") : t("ai.via.key")}

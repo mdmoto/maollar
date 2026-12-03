@@ -37,6 +37,8 @@ export const mandatesView = pgTable(
     expiresAt: ts("expires_at").notNull(),
     revokedAt: ts("revoked_at"),
     issuedSeq: bigint("issued_seq", { mode: "number" }).notNull(),
+    /** 买家给 AI 的额度：{ perOrderUsd?, totalUsd? } */
+    limits: jsonb("limits"),
   },
   (t) => [index("mandates_view_principal").on(t.principal)],
 );

@@ -1,6 +1,6 @@
 import type { Actor, Db } from "@maollar/core";
 import { acct, posted, readBalance, verifyLog } from "@maollar/core";
-import { domainKernel, productCommands, shippingCommands, supplierCommands } from "@maollar/domain";
+import { domainKernel, mandateCommands, productCommands, shippingCommands, supplierCommands } from "@maollar/domain";
 import { formatAmount } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -19,9 +19,10 @@ const stripeFetch = (async (url: string | URL | Request) => {
   return Response.json({}, { status: 400 });
 }) as typeof fetch;
 
+const outbox: { to: string; subject: string; text: string }[] = [];
 function makeApp(wallet: boolean) {
   const stripe = stripeClient({ secretKey: "sk", webhookSecret: WHSEC, successUrl: "https://s/{orderId}", cancelUrl: "https://c/{orderId}", fetch: stripeFetch });
-  const services = testServices([], undefined, undefined, stripe, { wallet });
+  const services = testServices(outbox, undefined, undefined, stripe, { wallet });
   return createApp({
     version: "t",
     operations: OPERATIONS,
@@ -116,5 +117,51 @@ describe("prepaid balance", () => {
     app = makeApp(false);
     expect((await call(alice, "wallet.get", {}, "GET")).body.error.code).toBe("FEATURE_DISABLED");
     expect((await call(alice, "wallet.topUp", { amountUsd: "50" })).body.error.code).toBe("FEATURE_DISABLED");
+  });
+});
+
+describe("AI spending limits", () => {
+  it("keeps the agent within the buyer's per-order and total limits and e-mails the buyer at once", async () => {
+    const skuId = await listedSku();
+    await db.query("INSERT INTO accounts (id, email, kind, principal_id, updated_seq) VALUES ('buyer:byr_alice', 'alice@buyer.test', 'buyer', 'byr_alice', 0)");
+    const agentKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+    const m = await mandateCommands(domainKernel).issue(db, alice, {
+      agentName: "Alice's shopping AI",
+      agentKey,
+      scopes: ["orders.place"],
+      expiresInDays: 30,
+      limits: { perOrderUsd: "20", totalUsd: "40" },
+    });
+    const ai: Actor = { kind: "agent", id: m.agentId, mandateId: m.mandateId, onBehalfOf: "buyer:byr_alice" };
+
+    // 单笔 16.47 在 20 以内
+    const first = await call(ai, "orders.place", { items: [{ skuId, qty: 1 }], shipTo: address });
+    expect(first.status).toBe(200);
+    const mail = outbox.at(-1)!;
+    expect(mail.to).toBe("alice@buyer.test");
+    expect(mail.subject).toContain("Alice's shopping AI placed an order for you: $16.47");
+    expect(mail.text).toContain(`/orders/${first.body.orderId}`);
+    expect(mail.text).toContain("Nothing has been charged");
+
+    // 单笔超过 20
+    const big = await call(ai, "orders.place", { items: [{ skuId, qty: 2 }], shipTo: address });
+    expect(big.body.error).toMatchObject({ code: "MANDATE_LIMIT", detail: { limit: "perOrderUsd" } });
+
+    // 第二笔后累计 32.94，第三笔会超过 40
+    expect((await call(ai, "orders.place", { items: [{ skuId, qty: 1 }], shipTo: address })).status).toBe(200);
+    const third = await call(ai, "orders.place", { items: [{ skuId, qty: 1 }], shipTo: address });
+    expect(third.body.error).toMatchObject({ code: "MANDATE_LIMIT", detail: { limit: "totalUsd", spentUsd: "32.94000000" } });
+
+    // 取消的订单不计入
+    expect((await call(alice, "orders.cancel", { orderId: first.body.orderId })).status).toBe(200);
+    expect((await call(ai, "orders.place", { items: [{ skuId, qty: 1 }], shipTo: address })).status).toBe(200);
+
+    // 买家本人下单不受限制，也不发提醒
+    const before = outbox.length;
+    expect((await call(alice, "orders.place", { items: [{ skuId, qty: 3 }], shipTo: address })).status).toBe(200);
+    expect(outbox.length).toBe(before);
+
+    const list = (await call(alice, "mandate.list", {}, "GET")).body.items;
+    expect(list[0]).toMatchObject({ limits: { perOrderUsd: "20", totalUsd: "40" }, spentUsd: "32.94000000" });
   });
 });

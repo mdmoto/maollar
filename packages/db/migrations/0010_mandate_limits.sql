@@ -1,0 +1,1 @@
+ALTER TABLE "mandates_view" ADD COLUMN "limits" jsonb;

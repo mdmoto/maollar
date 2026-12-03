@@ -6,6 +6,7 @@ import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
 import { MARKETS, packageWeightKg, REFERENCE_DESTINATIONS, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market } from "./shipping.js";
+import { checkMandateLimits } from "./mandate.js";
 
 /**
  * 订单：按下单时的价格版本固定明细和运费；收货地址等个人信息只进私密部分。
@@ -262,6 +263,8 @@ export function orderCommands(kernel: DomainKernel, fx: FxProvider, carriers?: C
       const buyerRef = buyerOf(actor);
       const address = shipTo.parse(input.shipTo);
       const q = await quoteOrder(db, fx, { items: input.items, market: address.country, postalCode: address.postalCode, city: address.city, state: address.region }, carriers);
+      // AI 替买家下单：不得超过买家给这张凭证设的额度
+      await checkMandateLimits(db, actor, q.totals.totalUsd);
       const orderId = newId("ord");
       const r = await kernel.commit(
         db,

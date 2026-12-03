@@ -1,5 +1,5 @@
 import type { Actor, Db, Projector } from "@maollar/core";
-import { sha256Hex } from "@maollar/shared";
+import { formatAmount, parseAmount, sha256Hex } from "@maollar/shared";
 import { z } from "zod";
 import { DomainError, eventInput, id, loadStream, newId, type CommandOptions } from "./common.js";
 import type { DomainKernel } from "./kernel.js";
@@ -24,6 +24,14 @@ export const GRANTABLE_SCOPES: Record<string, readonly string[]> = {
 };
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);
+const usd2 = z.string().regex(/^\d+(\.\d{1,2})?$/);
+
+/**
+ * 买家给 AI 的额度（负责人 2026-12-03：AI 授权额度）：单笔订单上限、这张凭证累计上限（美元，含运费）。
+ * 不设就是不限；取消的订单不计入。额度公开记录在凭证事件里。
+ */
+export const mandateLimits = z.object({ perOrderUsd: usd2.optional(), totalUsd: usd2.optional() }).strict();
+export type MandateLimits = z.infer<typeof mandateLimits>;
 
 export const mandateEvents = {
   MandateIssued: z
@@ -37,6 +45,7 @@ export const mandateEvents = {
       oauthClientId: id.optional(),
       scopes: z.array(z.string().regex(/^[a-z]+\.[a-z]+$/)).min(1).max(10),
       expiresAt: z.string().datetime(),
+      limits: mandateLimits.optional(),
     })
     .strict()
     .refine((m) => (m.agentKey === undefined) !== (m.oauthClientId === undefined), "exactly one of agentKey or oauthClientId"),
@@ -71,6 +80,7 @@ export type MandateRecord = {
   scopes: string[];
   expiresAt: string;
   revokedAt: string | null;
+  limits: MandateLimits | null;
 };
 
 export async function getMandate(db: Db, mandateId: string): Promise<MandateRecord | null> {
@@ -87,7 +97,41 @@ export async function getMandate(db: Db, mandateId: string): Promise<MandateReco
     scopes: (typeof r.scopes === "string" ? JSON.parse(r.scopes) : r.scopes) as string[],
     expiresAt: new Date(r.expires_at as string).toISOString(),
     revokedAt: r.revoked_at ? new Date(r.revoked_at as string).toISOString() : null,
+    limits: (typeof r.limits === "string" ? JSON.parse(r.limits) : r.limits) ?? null,
   };
+}
+
+/** 这张凭证下单的累计金额（不含已取消的订单） */
+export async function mandateSpentUsd(db: Db, mandateId: string): Promise<string> {
+  const { rows } = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM((e.public->'totals'->>'totalUsd')::numeric), 0)::text AS total FROM events e
+      WHERE e.type = 'OrderPlaced' AND e.actor->>'mandateId' = $1
+        AND NOT EXISTS (SELECT 1 FROM events c WHERE c.type = 'OrderCancelled' AND c.stream_type = e.stream_type AND c.stream_id = e.stream_id)`,
+    [mandateId],
+  );
+  return formatAmount(parseAmount(rows[0]?.total ?? "0"));
+}
+
+/** AI 下单前检查额度；人下单不受影响 */
+export async function checkMandateLimits(db: Db, actor: Actor, totalUsd: string) {
+  if (actor.kind !== "agent" || !actor.mandateId) return;
+  const m = await getMandate(db, actor.mandateId);
+  const l = m?.limits;
+  if (!l) return;
+  const total = parseAmount(totalUsd);
+  if (l.perOrderUsd !== undefined && total > parseAmount(l.perOrderUsd)) {
+    throw new DomainError("MANDATE_LIMIT", `this order is over the per-order limit of ${l.perOrderUsd} USD`, { limit: "perOrderUsd", value: l.perOrderUsd });
+  }
+  if (l.totalUsd !== undefined) {
+    const spent = parseAmount(await mandateSpentUsd(db, actor.mandateId));
+    if (spent + total > parseAmount(l.totalUsd)) {
+      throw new DomainError("MANDATE_LIMIT", `this order would exceed the budget of ${l.totalUsd} USD (spent ${formatAmount(spent)})`, {
+        limit: "totalUsd",
+        value: l.totalUsd,
+        spentUsd: formatAmount(spent),
+      });
+    }
+  }
 }
 
 export function mandateCommands(kernel: DomainKernel) {
@@ -96,7 +140,14 @@ export function mandateCommands(kernel: DomainKernel) {
     async issue(
       db: Db,
       actor: Actor,
-      input: { agentName: string; agentKey?: string | undefined; oauthClientId?: string | undefined; scopes: string[]; expiresInDays: number },
+      input: {
+        agentName: string;
+        agentKey?: string | undefined;
+        oauthClientId?: string | undefined;
+        scopes: string[];
+        expiresInDays: number;
+        limits?: MandateLimits | undefined;
+      },
       opts: CommandOptions = {},
     ) {
       const { kind, principal } = principalOf(actor);
@@ -110,6 +161,8 @@ export function mandateCommands(kernel: DomainKernel) {
       if (!Number.isInteger(input.expiresInDays) || input.expiresInDays < 1 || input.expiresInDays > 365) {
         throw new DomainError("INVALID_REFERENCE", "expiresInDays must be 1–365");
       }
+      const limits = input.limits ? mandateLimits.parse(Object.fromEntries(Object.entries(input.limits).filter(([, v]) => v !== undefined && v !== ""))) : undefined;
+      if (limits && kind !== "buyer") throw new DomainError("INVALID_REFERENCE", "spending limits apply to buyer mandates only");
       const mandateId = newId("mdt");
       const agentId = input.agentKey !== undefined ? await agentIdFor(input.agentKey) : `agt_${(await sha256Hex(`oauth:${input.oauthClientId}`)).slice(0, 20)}`;
       const expiresAt = new Date(Date.now() + input.expiresInDays * 86400_000).toISOString();
@@ -123,6 +176,7 @@ export function mandateCommands(kernel: DomainKernel) {
           ...(input.agentKey !== undefined ? { agentKey: input.agentKey } : { oauthClientId: input.oauthClientId }),
           scopes: [...new Set(input.scopes)].sort(),
           expiresAt,
+          ...(limits && Object.keys(limits).length ? { limits } : {}),
         }, opts),
       );
       return { mandateId, agentId, expiresAt, seq: r.event.seq };
@@ -188,9 +242,9 @@ export const identityProjectors: Record<string, Projector> = {
   async MandateIssued(tx, e) {
     const p = e.public as Record<string, unknown>;
     await tx.query(
-      `INSERT INTO mandates_view (id, principal, agent_id, agent_name, agent_key, oauth_client_id, scopes, expires_at, issued_seq)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
-      [p.mandateId, p.principal, p.agentId, p.agentName, p.agentKey ?? null, p.oauthClientId ?? null, JSON.stringify(p.scopes), p.expiresAt, e.seq],
+      `INSERT INTO mandates_view (id, principal, agent_id, agent_name, agent_key, oauth_client_id, scopes, expires_at, issued_seq, limits)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb)`,
+      [p.mandateId, p.principal, p.agentId, p.agentName, p.agentKey ?? null, p.oauthClientId ?? null, JSON.stringify(p.scopes), p.expiresAt, e.seq, p.limits ? JSON.stringify(p.limits) : null],
     );
   },
   async MandateRevoked(tx, e) {
