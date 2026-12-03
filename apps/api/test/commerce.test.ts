@@ -146,6 +146,17 @@ describe("buying end to end", () => {
     expect(retry.body.seq).toBe(refund.body.seq);
     expect((await db.query("SELECT * FROM events WHERE type = 'PaymentRefunded'")).rows).toHaveLength(1);
 
+    // 后台：总览、订单、应付款；非管理员看不到
+    const ov = await call(admin, "admin.overview", {}, "GET");
+    expect(ov.body).toMatchObject({ suppliers: { approved: 1 }, products: { approved: 1 }, orders: { refunded: 1 } });
+    expect(ov.body.accounts.find((a: any) => a.account === "USD:platform:profit").posted).toBe("0.00000000");
+    const orders = await call(admin, "admin.orders", {}, "GET");
+    expect(orders.body.items[0]).toMatchObject({ orderId, status: "refunded", refundedUsd: "30.09000000", suppliers: 1 });
+    const payables = await call(admin, "admin.payables", {}, "GET");
+    expect(payables.body.items.find((x: any) => x.account === acct.payable(supplierId, "CNY"))).toMatchObject({ party: `supplier:${supplierId}` });
+    expect((await call(admin, "admin.products", { status: "approved" }, "GET")).body.items).toHaveLength(1);
+    expect((await call(alice, "admin.overview", {}, "GET")).status).toBe(403);
+
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 

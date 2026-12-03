@@ -190,6 +190,7 @@ export const logConsistencyProof = defineOperation({
   },
 });
 
+import { ADMIN_OPERATIONS } from "./admin.js";
 import { COMMERCE_OPERATIONS } from "./commerce.js";
 import { FILE_OPERATIONS } from "./files.js";
 import { IDENTITY_OPERATIONS } from "./identity.js";
@@ -211,4 +212,5 @@ export const OPERATIONS = [
   ...SUPPLIER_VIEW_OPERATIONS,
   ...COMMERCE_OPERATIONS,
   ...WALLET_OPERATIONS,
+  ...ADMIN_OPERATIONS,
 ] as const;

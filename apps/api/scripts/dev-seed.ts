@@ -10,8 +10,8 @@ const asset = (name: string) => readFileSync(fileURLToPath(new URL(`./dev-assets
 
 type L = Record<string, string>;
 type SeedSku = { attributes: Record<string, string>; images: string[]; facts: { key: string; value: string | L; unit?: string }[]; cny: string; moq: number; days: number; evidence?: { file: string; kind: string; factKeys: string[] } };
-type SeedProduct = { category: string; title: L; description: L; skus: SeedSku[] };
-type SeedSupplier = { email: string; zh: string; en: string; province: string; city: string; categories: string[]; ship: Record<"US" | "TH" | "SA", "platform" | "own" | null>; products: SeedProduct[] };
+type SeedProduct = { category: string; title: L; description: L; skus: SeedSku[]; /** 只盖章、不审核：留在后台的待审核队列里 */ pendingReview?: boolean };
+type SeedSupplier = { /** 只提交资料、不审核 */ pendingReview?: boolean; email: string; zh: string; en: string; province: string; city: string; categories: string[]; ship: Record<"US" | "TH" | "SA", "platform" | "own" | null>; products: SeedProduct[] };
 
 const origin = { key: "schema:countryOfOrigin", value: "CN" };
 
@@ -249,6 +249,26 @@ export const SEED: SeedSupplier[] = [
   },
 ];
 
+// 后台待审核队列的示例：一家刚提交资料的商家、一件刚盖章的商品
+SEED.push({
+  pendingReview: true,
+  email: "dehua@seed.dev",
+  zh: "德化白瓷工艺厂",
+  en: "Dehua Blanc de Chine Works",
+  province: "福建",
+  city: "泉州",
+  categories: ["home.kitchen.teaware"],
+  ship: { US: null, TH: null, SA: null },
+  products: [],
+});
+SEED.find((x) => x.email === "gaoyang@seed.dev")!.products.push({
+  pendingReview: true,
+  category: "home.textiles.table",
+  title: { en: "Linen napkins, set of 4", th: "ผ้าเช็ดปากลินิน ชุด 4 ผืน", ar: "مناديل كتان، طقم من 4", zh: "亚麻餐巾四条装" },
+  description: { en: "Stonewashed linen, 45 × 45 cm, hemmed edges.", th: "ลินินฟอกนุ่ม 45 × 45 ซม. เย็บขอบ", ar: "كتان مغسول بالحجارة، 45 × 45 سم، بحواف مخيطة.", zh: "水洗亚麻，45×45 厘米，卷边。" },
+  skus: [{ attributes: {}, images: ["towel.jpg"], facts: [{ key: "schema:material", value: { en: "Linen", th: "ลินิน", ar: "كتان", zh: "亚麻" } }, { key: "schema:width", value: "45", unit: "CMT" }, { key: "x:packageWeight", value: "0.2", unit: "KGM" }, origin], cny: "28", moq: 2, days: 4, evidence: { file: "report.pdf", kind: "certificate", factKeys: ["schema:material"] } }],
+});
+
 const OWN_RULE = { currency: "CNY", firstWeightKg: "0.5", firstPrice: "38", stepWeightKg: "0.5", stepPrice: "16", handlingDays: 2, transitDaysMin: 8, transitDaysMax: 15, carrier: "Yunexpress" };
 
 export async function seedCatalog(app: App, lastCode: (email: string) => string | undefined) {
@@ -291,6 +311,7 @@ export async function seedCatalog(app: App, lastCode: (email: string) => string 
     await call(t, "supplier.addDocument", { supplierId, docType: "business_license", sha256: await upload(t, "report.pdf") });
     const sp = await get<{ contentHash: string }>(t, "supplier.attestationPreview", { supplierId });
     await call(t, "supplier.attest", { supplierId, contentHash: sp.contentHash });
+    if (s.pendingReview) continue;
     await call(admin, "supplier.review", { supplierId, decision: "approve" });
     for (const [market, mode] of Object.entries(s.ship)) {
       if (!mode) continue;
@@ -309,6 +330,7 @@ export async function seedCatalog(app: App, lastCode: (email: string) => string 
       const pp = await get<{ contentHash: string; missing: string[] }>(t, "product.attestationPreview", { productId });
       if (pp.missing.length) throw new Error(`${productId} missing ${pp.missing.join(",")}`);
       await call(t, "product.attest", { productId, contentHash: pp.contentHash });
+      if (p.pendingReview) continue;
       await call(admin, "product.review", { productId, decision: "approve" });
       count++;
     }
