@@ -37,6 +37,7 @@ export function testServices(
       admins: { "adam@maollar.test": "adam" },
       pepper: "test-pepper",
       sessionDays: 30,
+      consentUrl: "http://localhost:5174/authorize",
       oidc: { google: ["google-client.apps.googleusercontent.com"], apple: ["com.maollar.web"], ...(oidcFetch ? { fetch: oidcFetch } : {}) },
     },
   };

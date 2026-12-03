@@ -3,12 +3,29 @@ import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { Hono, type Context } from "hono";
 import { ownerOf, saveFile } from "./files/service.js";
 import { captureOrder, domainKernel, recordTopUp } from "@maollar/domain";
+import {
+  authorizationServerMetadata,
+  BUYER_MCP_PATH,
+  exchangeToken,
+  OAuthError,
+  oauthScopes,
+  protectedResourceMetadata,
+  registerClient,
+  startAuthorization,
+} from "./auth/oauth.js";
 import { handleMcp } from "./protocol/mcp.js";
 import { openApiDocument } from "./protocol/openapi.js";
 import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
 import { mountRest } from "./protocol/rest.js";
 
 export const SOURCE_URL = "https://github.com/mdmoto/maollar";
+
+/** RFC 9728：告诉 AI 客户端去哪里找授权服务器 */
+function wwwAuthenticate(url: string, error?: string) {
+  const u = new URL(url);
+  const meta = `${u.origin}/.well-known/oauth-protected-resource${u.pathname.startsWith("/mcp") ? BUYER_MCP_PATH : ""}`;
+  return `Bearer resource_metadata="${meta}"${error ? `, error="${error}"` : ""}`;
+}
 
 export type AppDeps = {
   /** 每个请求获取数据库连接 */
@@ -30,8 +47,23 @@ export function createApp(deps: AppDeps) {
     c.header("Link", `<${SOURCE_URL}>; rel="source"`, { append: true });
   });
 
-  // 跨域：只允许配置的前端来源（买家端、供应商端、后台）；AI 等服务端调用不受影响
+  // 跨域：一般接口只允许配置的前端来源（买家端、供应商端、后台）；
+  // MCP 和 OAuth 的公开端点允许任何来源（浏览器里的 AI 客户端要用；这些端点不依赖 Cookie，没有跨站风险）
   app.use("*", async (c, next) => {
+    const path = new URL(c.req.url).pathname;
+    if (/^\/(\.well-known\/|oauth\/(register|token)$|mcp(\/|$))/.test(path)) {
+      const cors = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id, signature, signature-input, content-digest",
+        "access-control-expose-headers": "www-authenticate, mcp-session-id, link",
+        "access-control-max-age": "600",
+      };
+      if (c.req.method === "OPTIONS") return c.body(null, 204, cors);
+      await next();
+      for (const [k, v] of Object.entries(cors)) c.header(k, v);
+      return;
+    }
     const origin = c.req.header("origin");
     const allowed = origin && deps.services(c.env).auth.origins.includes(origin);
     if (c.req.method === "OPTIONS" && origin) {
@@ -65,8 +97,9 @@ export function createApp(deps: AppDeps) {
         ? await deps.authenticate(c.req.raw, c.env, getDb)
         : await builtinAuthenticate(c.req.raw, getDb(), services);
     } catch (err) {
-      // 带了凭据但无效：明确拒绝，而不是当作匿名
+      // 带了凭据但无效：明确拒绝，而不是当作匿名；MCP 客户端据 WWW-Authenticate 重新走 OAuth
       const { status, body } = toErrorBody(err);
+      if (status === 401) c.header("WWW-Authenticate", wwwAuthenticate(c.req.url, body.error.code === "INVALID_TOKEN" ? "invalid_token" : undefined));
       return c.json(body, status as 401);
     }
     c.set("ctx", {
@@ -187,10 +220,64 @@ export function createApp(deps: AppDeps) {
 
   app.get("/v1/openapi.json", (c) => c.json(openApiDocument(deps.operations, new URL(c.req.url).origin, SOURCE_URL)));
 
+  // ---------- OAuth 2.1（MCP 授权规范）：ChatGPT、Claude 等 AI 助手经买家同意后替买家办事 ----------
+  const origin = (c: Context) => new URL(c.req.url).origin;
+  const scopesFor = (c: Context) => oauthScopes(deps.services(c.env).features.wallet);
+  const prm = (c: Context) => c.json(protectedResourceMetadata(origin(c), scopesFor(c)));
+  app.get("/.well-known/oauth-protected-resource", prm);
+  app.get(`/.well-known/oauth-protected-resource${BUYER_MCP_PATH}`, prm);
+  app.get("/.well-known/oauth-authorization-server", (c) => c.json(authorizationServerMetadata(origin(c), scopesFor(c))));
+  const oauthFail = (c: Context, err: unknown) => {
+    if (err instanceof OAuthError) return c.json({ error: err.error, error_description: err.description }, err.status as 400, { "cache-control": "no-store" });
+    return fail(c, err);
+  };
+  app.post("/oauth/register", async (c) => {
+    try {
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!body) throw new OAuthError("invalid_client_metadata", "send the client metadata as JSON");
+      return c.json(await registerClient(ctx(c as never).db(), body), 201);
+    } catch (err) {
+      return oauthFail(c, err);
+    }
+  });
+  app.get("/oauth/authorize", async (c) => {
+    const x = ctx(c as never);
+    const r = await startAuthorization(x.db(), x.services.auth, origin(c), new URL(c.req.url).searchParams, scopesFor(c));
+    if ("redirect" in r && r.redirect) return c.redirect(r.redirect, 302);
+    const page = (r as { page: { status: number; message: string } }).page;
+    const esc = page.message.replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    return c.html(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>MaoMall sign-in</title><body style="font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem"><h1>MaoMall 猫楽商城</h1><p>${esc}</p></body>`, page.status as 400);
+  });
+  app.post("/oauth/token", async (c) => {
+    try {
+      const type = c.req.header("content-type") ?? "";
+      const p = type.includes("application/json")
+        ? ((await c.req.json().catch(() => ({}))) as Record<string, string>)
+        : (Object.fromEntries(new URLSearchParams(await c.req.text())) as Record<string, string>);
+      return c.json(await exchangeToken(ctx(c as never).db(), p), 200, { "cache-control": "no-store", pragma: "no-cache" });
+    } catch (err) {
+      return oauthFail(c, err);
+    }
+  });
+
+  // 买家的 AI 用的 MCP 地址：必须带凭据；没带就按规范回 401，让 AI 客户端发起 OAuth
+  app.post(BUYER_MCP_PATH, async (c) => {
+    const x = ctx(c as never);
+    if (!x.actor) {
+      c.header("WWW-Authenticate", wwwAuthenticate(c.req.url));
+      return c.json({ error: { code: "UNAUTHENTICATED", message: "connect your MaoMall account first (OAuth)" } }, 401);
+    }
+    const body = await c.req.json().catch(() => null);
+    if (body === null) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
+    const reply = await handleMcp(body, deps.operations, x, { name: "maomall", version: deps.version });
+    return reply === null ? c.body(null, 202) : c.json(reply);
+  });
+  app.get(BUYER_MCP_PATH, (c) => c.json({ error: { code: "METHOD_NOT_ALLOWED", message: "use POST for MCP requests" } }, 405));
+
   app.post("/mcp", async (c) => {
     const body = await c.req.json().catch(() => null);
     if (body === null) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    const reply = await handleMcp(body, deps.operations, ctx(c as never), { name: "maollar", version: deps.version });
+    const reply = await handleMcp(body, deps.operations, ctx(c as never), { name: "maomall", version: deps.version });
     return reply === null ? c.body(null, 202) : c.json(reply);
   });
   app.get("/mcp", (c) => c.json({ error: { code: "METHOD_NOT_ALLOWED", message: "use POST for MCP requests" } }, 405));

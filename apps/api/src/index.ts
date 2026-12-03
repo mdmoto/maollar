@@ -23,6 +23,8 @@ type Env = {
   MEDIA_BASE_URL?: string;
   RP_ID?: string;
   ORIGINS?: string;
+  /** 买家端 OAuth 同意页，默认为 ORIGINS 第一个来源 + /authorize */
+  CONSENT_URL?: string;
   ADMINS?: string;
   AUTH_PEPPER?: string;
   /** Neon，经 Hyperdrive */
@@ -102,6 +104,8 @@ function services(env: unknown): Services {
       pepper: e.AUTH_PEPPER,
       sessionDays: 30,
       oidc: { google: list(e.GOOGLE_CLIENT_IDS), apple: list(e.APPLE_CLIENT_IDS) },
+      // 买家端的 OAuth 同意页
+      consentUrl: e.CONSENT_URL ?? `${(e.ORIGINS ?? "https://maollar.com").split(",")[0]!.trim()}/authorize`,
     },
   };
 }

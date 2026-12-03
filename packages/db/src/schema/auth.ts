@@ -29,8 +29,10 @@ export const mandatesView = pgTable(
     principal: text("principal").notNull(),
     agentId: text("agent_id").notNull(),
     agentName: text("agent_name").notNull(),
-    /** Ed25519 公钥，base64url */
-    agentKey: text("agent_key").notNull(),
+    /** Ed25519 公钥，base64url（用签名方式的 AI） */
+    agentKey: text("agent_key"),
+    /** OAuth 客户端编号（通过 OAuth 授权的 AI） */
+    oauthClientId: text("oauth_client_id"),
     scopes: jsonb("scopes").notNull(),
     expiresAt: ts("expires_at").notNull(),
     revokedAt: ts("revoked_at"),
@@ -91,3 +93,41 @@ export const webauthnChallenges = pgTable(
   },
   (t) => [uniqueIndex("webauthn_challenges_unique").on(t.challenge)],
 );
+
+// ---------- OAuth 2.1（MCP 授权规范）：让主流 AI 助手经买家同意后替买家办事 ----------
+
+/** 动态注册的客户端（RFC 7591）。公开客户端，没有密钥，靠 PKCE 保护 */
+export const oauthClients = pgTable("oauth_clients", {
+  clientId: text("client_id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: jsonb("redirect_uris").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** 授权请求：AI 把买家送到平台的同意页面，买家同意后换成授权码 */
+export const oauthRequests = pgTable("oauth_requests", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  scopes: jsonb("scopes").notNull(),
+  state: text("state"),
+  resource: text("resource"),
+  /** 买家同意后写入：授权码哈希、对应的授权凭证 */
+  codeHash: text("code_hash"),
+  mandateId: text("mandate_id"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  expiresAt: ts("expires_at").notNull(),
+  consumedAt: ts("consumed_at"),
+}, (t) => [index("oauth_requests_code").on(t.codeHash)]);
+
+/** 访问令牌和刷新令牌，只存哈希；授权凭证被撤销或过期时一并失效 */
+export const oauthTokens = pgTable("oauth_tokens", {
+  tokenHash: text("token_hash").primaryKey(),
+  kind: text("kind").notNull(),
+  mandateId: text("mandate_id").notNull(),
+  clientId: text("client_id").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  expiresAt: ts("expires_at").notNull(),
+  revokedAt: ts("revoked_at"),
+}, (t) => [index("oauth_tokens_mandate").on(t.mandateId)]);

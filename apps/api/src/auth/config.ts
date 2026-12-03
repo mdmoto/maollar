@@ -15,6 +15,8 @@ export type AuthConfig = {
   sessionDays: number;
   /** Google / Apple 登录的 Client ID（公开值）；为空则该方式未启用 */
   oidc: OidcConfig;
+  /** 买家端的 OAuth 同意页地址，例如 https://maollar.com/authorize；为空则不开放 OAuth */
+  consentUrl?: string;
 };
 
 /** "adam=adam@example.com,ops=ops@example.com" → { "adam@example.com": "adam", … } */

@@ -5,9 +5,12 @@ import { DomainError, eventInput, id, loadStream, newId, type CommandOptions } f
 import type { DomainKernel } from "./kernel.js";
 
 /**
- * AI 授权凭证（借鉴 AP2 的意图授权）：委托人（目前是商家本人）把有限的权限授予一个 AI 的公钥。
- * AI 每次调用都用对应私钥签名请求（RFC 9421），平台据此识别"哪个 AI、替谁、凭哪张凭证"，
- * 并把凭证编号写进它产生的每条事件。凭证本身公开记录在日志里，委托人可随时撤销。
+ * AI 授权凭证（借鉴 AP2 的意图授权）：委托人（商家或买家本人）把有限的权限授予一个 AI。
+ * AI 有两种持有凭证的方式：
+ * - 自己的 Ed25519 公钥：每次调用用私钥签名请求（RFC 9421）；
+ * - OAuth 客户端：主流 AI 助手（MCP 授权规范）经买家在平台页面同意后拿到访问令牌。
+ * 平台据此识别"哪个 AI、替谁、凭哪张凭证"，并把凭证编号写进它产生的每条事件。
+ * 凭证本身公开记录在日志里，委托人可随时撤销，撤销后两种方式都立即失效。
  */
 
 export const MANDATE_STREAM = "mandate";
@@ -29,11 +32,14 @@ export const mandateEvents = {
       principal: z.string().regex(/^(supplier|buyer):[A-Za-z0-9_-]{1,64}$/),
       agentId: id,
       agentName: z.string().min(1).max(100),
-      agentKey: base64url.length(43),
+      agentKey: base64url.length(43).optional(),
+      /** OAuth 方式：注册时分配的客户端编号（公开信息） */
+      oauthClientId: id.optional(),
       scopes: z.array(z.string().regex(/^[a-z]+\.[a-z]+$/)).min(1).max(10),
       expiresAt: z.string().datetime(),
     })
-    .strict(),
+    .strict()
+    .refine((m) => (m.agentKey === undefined) !== (m.oauthClientId === undefined), "exactly one of agentKey or oauthClientId"),
   MandateRevoked: z.object({ mandateId: id, reasonCode: z.string().regex(/^[A-Z_]{2,40}$/) }).strict(),
   PartnerRegistered: z.object({ partnerId: id, name: z.string().min(1).max(200) }).strict(),
 };
@@ -58,7 +64,10 @@ export type MandateRecord = {
   principal: string;
   agentId: string;
   agentName: string;
-  agentKey: string;
+  /** 用公钥签名的 AI 才有 */
+  agentKey: string | null;
+  /** 通过 OAuth 授权的 AI 才有 */
+  oauthClientId: string | null;
   scopes: string[];
   expiresAt: string;
   revokedAt: string | null;
@@ -73,7 +82,8 @@ export async function getMandate(db: Db, mandateId: string): Promise<MandateReco
     principal: String(r.principal),
     agentId: String(r.agent_id),
     agentName: String(r.agent_name),
-    agentKey: String(r.agent_key),
+    agentKey: r.agent_key ? String(r.agent_key) : null,
+    oauthClientId: r.oauth_client_id ? String(r.oauth_client_id) : null,
     scopes: (typeof r.scopes === "string" ? JSON.parse(r.scopes) : r.scopes) as string[],
     expiresAt: new Date(r.expires_at as string).toISOString(),
     revokedAt: r.revoked_at ? new Date(r.revoked_at as string).toISOString() : null,
@@ -86,19 +96,22 @@ export function mandateCommands(kernel: DomainKernel) {
     async issue(
       db: Db,
       actor: Actor,
-      input: { agentName: string; agentKey: string; scopes: string[]; expiresInDays: number },
+      input: { agentName: string; agentKey?: string | undefined; oauthClientId?: string | undefined; scopes: string[]; expiresInDays: number },
       opts: CommandOptions = {},
     ) {
       const { kind, principal } = principalOf(actor);
       const allowed = GRANTABLE_SCOPES[kind] ?? [];
       const bad = input.scopes.filter((s) => !allowed.includes(s));
       if (bad.length) throw new DomainError("FORBIDDEN", `scopes not grantable: ${bad.join(", ")}`, { allowed });
-      if (decodeBase64url(input.agentKey).length !== 32) throw new DomainError("INVALID_REFERENCE", "agentKey must be a raw 32-byte Ed25519 public key, base64url");
+      if ((input.agentKey === undefined) === (input.oauthClientId === undefined)) throw new DomainError("INVALID_REFERENCE", "give either agentKey or oauthClientId");
+      if (input.agentKey !== undefined && decodeBase64url(input.agentKey).length !== 32) {
+        throw new DomainError("INVALID_REFERENCE", "agentKey must be a raw 32-byte Ed25519 public key, base64url");
+      }
       if (!Number.isInteger(input.expiresInDays) || input.expiresInDays < 1 || input.expiresInDays > 365) {
         throw new DomainError("INVALID_REFERENCE", "expiresInDays must be 1–365");
       }
       const mandateId = newId("mdt");
-      const agentId = await agentIdFor(input.agentKey);
+      const agentId = input.agentKey !== undefined ? await agentIdFor(input.agentKey) : `agt_${(await sha256Hex(`oauth:${input.oauthClientId}`)).slice(0, 20)}`;
       const expiresAt = new Date(Date.now() + input.expiresInDays * 86400_000).toISOString();
       const r = await kernel.commit(
         db,
@@ -107,7 +120,7 @@ export function mandateCommands(kernel: DomainKernel) {
           principal,
           agentId,
           agentName: input.agentName,
-          agentKey: input.agentKey,
+          ...(input.agentKey !== undefined ? { agentKey: input.agentKey } : { oauthClientId: input.oauthClientId }),
           scopes: [...new Set(input.scopes)].sort(),
           expiresAt,
         }, opts),
@@ -175,9 +188,9 @@ export const identityProjectors: Record<string, Projector> = {
   async MandateIssued(tx, e) {
     const p = e.public as Record<string, unknown>;
     await tx.query(
-      `INSERT INTO mandates_view (id, principal, agent_id, agent_name, agent_key, scopes, expires_at, issued_seq)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
-      [p.mandateId, p.principal, p.agentId, p.agentName, p.agentKey, JSON.stringify(p.scopes), p.expiresAt, e.seq],
+      `INSERT INTO mandates_view (id, principal, agent_id, agent_name, agent_key, oauth_client_id, scopes, expires_at, issued_seq)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
+      [p.mandateId, p.principal, p.agentId, p.agentName, p.agentKey ?? null, p.oauthClientId ?? null, JSON.stringify(p.scopes), p.expiresAt, e.seq],
     );
   },
   async MandateRevoked(tx, e) {

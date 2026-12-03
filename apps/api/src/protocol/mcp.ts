@@ -57,7 +57,8 @@ export async function handleMcp(
       case "ping":
         return reply({});
       case "tools/list":
-        return reply({ tools: mcpTools(ops) });
+        // 只列 AI 能用的：公开的和允许 AI 调用的（同意页、盖章这类只给人用的不列）
+        return reply({ tools: mcpTools(ops.filter((o) => o.audience.includes("public") || o.audience.includes("agent"))) });
       case "tools/call": {
         const name = String(req.params?.name ?? "");
         const op = ops.find((o) => o.id === name);

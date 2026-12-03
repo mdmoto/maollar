@@ -96,6 +96,7 @@ const services: Services = {
     pepper: "dev-only-pepper",
     sessionDays: 30,
     oidc: { google: [], apple: [] },
+    consentUrl: `${BUYER_URL}/authorize`,
   },
 };
 

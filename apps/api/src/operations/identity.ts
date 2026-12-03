@@ -11,6 +11,7 @@ import {
   revokeSession,
   verifyCode,
 } from "../auth/human.js";
+import { approveRequest, denyRequest, describeRequest } from "../auth/oauth.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -162,7 +163,8 @@ const mandateOut = z.object({
   principal: z.string(),
   agentId: z.string(),
   agentName: z.string(),
-  agentKey: z.string(),
+  agentKey: z.string().nullable().describe("Ed25519 public key when the AI signs its requests"),
+  oauthClientId: z.string().nullable().describe("OAuth client when the AI was connected through sign-in"),
   scopes: z.array(z.string()),
   expiresAt: z.string(),
   revokedAt: z.string().nullable(),
@@ -206,6 +208,43 @@ export const mandateList = defineOperation({
   handler: async (_input, ctx) => ({ items: await mandateCommands(domainKernel).list(ctx.db(), ctx.actor!) }),
 });
 
+// ---------- OAuth 同意页（买家端用；AI 本身走 /oauth/* 标准端点） ----------
+
+export const oauthRequest = defineOperation({
+  id: "oauth.request",
+  kind: "query",
+  audience: ["buyer"],
+  summary: { en: "What an AI assistant is asking for on the consent page.", zh: "同意页：哪个 AI 助手、要哪些权限。" },
+  input: z.object({ requestId: z.string().max(100) }),
+  output: z.object({ clientName: z.string(), redirectHost: z.string(), scopes: z.array(z.string()), expiresAt: z.string() }),
+  handler: (input, ctx) => describeRequest(ctx.db(), input.requestId),
+});
+
+export const oauthApprove = defineOperation({
+  id: "oauth.approve",
+  kind: "command",
+  idempotency: "none",
+  audience: ["buyer"],
+  summary: {
+    en: "The buyer allows an AI assistant to act within the requested rights; this issues a public mandate the buyer can revoke.",
+    zh: "买家同意 AI 助手在所请求的权限内办事：签发一张公开的授权凭证，买家可随时撤销。",
+  },
+  input: z.object({ requestId: z.string().max(100), expiresInDays: z.number().int().min(1).max(365).default(30) }),
+  output: z.object({ redirectUrl: z.string(), mandateId: z.string() }),
+  handler: (input, ctx) => approveRequest(ctx.db(), ctx.actor!, input),
+});
+
+export const oauthDeny = defineOperation({
+  id: "oauth.deny",
+  kind: "command",
+  idempotency: "none",
+  audience: ["buyer"],
+  summary: { en: "The buyer declines an AI assistant's request.", zh: "买家拒绝 AI 助手的授权请求。" },
+  input: z.object({ requestId: z.string().max(100) }),
+  output: z.object({ redirectUrl: z.string() }),
+  handler: (input, ctx) => denyRequest(ctx.db(), ctx.actor!, input),
+});
+
 export const partnerRegister = defineOperation({
   id: "partner.register",
   kind: "command",
@@ -230,5 +269,8 @@ export const IDENTITY_OPERATIONS = [
   mandateIssue,
   mandateRevoke,
   mandateList,
+  oauthRequest,
+  oauthApprove,
+  oauthDeny,
   partnerRegister,
 ] as const;

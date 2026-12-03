@@ -36,13 +36,15 @@ export async function authenticateAgent(db: Db, req: Request, now = Date.now()):
   if (mandate!.revokedAt) throw new ApiError(401, "MANDATE_REVOKED", "mandate was revoked");
   if (new Date(mandate!.expiresAt).getTime() <= now) throw new ApiError(401, "MANDATE_EXPIRED", "mandate expired");
 
+  if (!mandate!.agentKey) fail("this mandate is used through OAuth, not request signatures");
+
   let base: string;
   try {
     base = signatureBase({ method: req.method, url: req.url, headers: req.headers }, params, input.raw);
   } catch (e) {
     return fail((e as Error).message);
   }
-  const key = await crypto.subtle.importKey("raw", fromB64url(mandate!.agentKey) as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+  const key = await crypto.subtle.importKey("raw", fromB64url(mandate!.agentKey!) as BufferSource, { name: "Ed25519" }, false, ["verify"]);
   const ok = await crypto.subtle.verify("Ed25519", key, fromBase64(m[1]!) as BufferSource, new TextEncoder().encode(base));
   if (!ok) fail("signature does not verify");
 

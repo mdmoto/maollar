@@ -11,6 +11,7 @@ type Mandate = {
   scopes: string[];
   expiresAt: string;
   revokedAt: string | null;
+  oauthClientId: string | null;
 };
 type Issued = {
   mandateId: string;
@@ -96,7 +97,7 @@ export function Assistants() {
   }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mcpConfig = JSON.stringify(
-    { mcpServers: { maollar: { type: "http", url: `${API_BASE}/mcp` } } },
+    { mcpServers: { maomall: { type: "http", url: `${API_BASE}/mcp` } } },
     null,
     2,
   );
@@ -222,7 +223,24 @@ export function Assistants() {
             2
           </span>
           <div className="stack">
-            <h2>{t("ai.order.h")}</h2>
+            <h2>{t("ai.connect.h")}</h2>
+            <p className="muted">{t("ai.connect.p")}</p>
+            <dl className="endpoints" dir="ltr">
+              <dt>{t("ai.connect.url")}</dt>
+              <dd>
+                <code>{API_BASE}/mcp/buyer</code>
+                <Copy text={`${API_BASE}/mcp/buyer`} />
+              </dd>
+            </dl>
+          </div>
+        </section>
+
+        <section className="ai-step">
+          <span className="ai-num" aria-hidden="true">
+            3
+          </span>
+          <div className="stack">
+            <h2>{t("ai.key.h")}</h2>
             <p className="muted">{t("ai.order.p")}</p>
             {!me ? (
               <p>
@@ -348,7 +366,6 @@ export function Assistants() {
                 )}
               </div>
             )}
-            <p className="xs muted">{t("ai.oauthNote")}</p>
           </div>
         </section>
 
@@ -371,8 +388,9 @@ export function Assistants() {
                       })}{" "}
                       · {t("ai.expires", { date: date(m.expiresAt) })}
                     </p>
-                    <p className="xs muted" dir="ltr">
-                      keyid {m.mandateId}
+                    <p className="xs muted">
+                      {m.oauthClientId ? t("ai.via.oauth") : t("ai.via.key")}
+                      {!m.oauthClientId && <span dir="ltr"> · keyid {m.mandateId}</span>}
                     </p>
                   </div>
                   <button

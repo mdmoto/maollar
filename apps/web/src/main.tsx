@@ -7,6 +7,7 @@ import { I18nProvider } from "./i18n";
 import { Assistants } from "./pages/Assistants";
 import { Cart } from "./pages/Cart";
 import { Checkout } from "./pages/Checkout";
+import { Consent } from "./pages/Consent";
 import { Home } from "./pages/Home";
 import { OrderPage } from "./pages/OrderPage";
 import { Orders } from "./pages/Orders";
@@ -31,6 +32,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="signin" element={<SignIn />} />
                 <Route path="checkout" element={<Checkout />} />
                 <Route path="assistants" element={<Assistants />} />
+                <Route path="authorize" element={<Consent />} />
                 <Route path="orders" element={<Orders />} />
                 <Route path="orders/:orderId" element={<OrderPage />} />
                 <Route path="*" element={<Home />} />
