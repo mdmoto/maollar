@@ -129,6 +129,25 @@ importers:
         specifier: ^4.0.0
         version: 4.170.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.20.7)(vitest@3.2.7(@types/node@22.20.7)(tsx@4.23.15))
 
+  apps/home:
+    dependencies:
+      '@fontsource/dm-mono':
+        specifier: ^5.2.5
+        version: 5.3.1
+      '@fontsource/instrument-serif':
+        specifier: ^5.2.5
+        version: 5.3.1
+      '@fontsource/syne':
+        specifier: ^5.2.5
+        version: 5.3.1
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^7.3.8
+        version: 7.3.8(@types/node@22.20.7)(tsx@4.23.15)
+
   apps/signer:
     dependencies:
       '@maollar/core':
@@ -984,6 +1003,15 @@ packages:
 
   '@fontsource-variable/noto-sans@5.3.0':
     resolution: {integrity: sha512-e3ZuxzY9AL2psXPZlhwhnYrHUHv6PMoyK9MQ7croF0CUgURLqu9EMjW7q2FgVLwij1tjLsIHQrnwQ8aUcg4BiA==}
+
+  '@fontsource/dm-mono@5.3.1':
+    resolution: {integrity: sha512-yoXra+9ITIeHYnFfAxL99LyS3kbDsELwTDeO4V4S9NejRdZotGggEz40tr/a6zg0CO/pvLqw1FoySRgicng6Wg==}
+
+  '@fontsource/instrument-serif@5.3.1':
+    resolution: {integrity: sha512-Z1xRLMeqGfl774ebhwMG7LeOjheQVb/y8vonL7stYirkT/tKA506JJr2Pa0gwHBaiYMMf6CN+cw9bpPhBKdhHQ==}
+
+  '@fontsource/syne@5.3.1':
+    resolution: {integrity: sha512-cPhbHJ+/iyB5mf/gpiQmliBY9o+PuIfIhEo3nmTdI7Xjb54Uh+zgK4eIuRIQkWGRtAYE9QprCCAUx0WBwytd3Q==}
 
   '@hexagon/base64@1.1.28':
     resolution: {integrity: sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw==}
@@ -3123,6 +3151,12 @@ snapshots:
   '@fontsource-variable/noto-sans-thai@5.3.0': {}
 
   '@fontsource-variable/noto-sans@5.3.0': {}
+
+  '@fontsource/dm-mono@5.3.1': {}
+
+  '@fontsource/instrument-serif@5.3.1': {}
+
+  '@fontsource/syne@5.3.1': {}
 
   '@hexagon/base64@1.1.28': {}
 
