@@ -107,7 +107,31 @@ async function setLanguage(lang: Lang) {
   const select = document.getElementById("lang-select") as HTMLSelectElement | null;
   if (select) select.value = lang;
   applyLinks(lang);
+  fitHero();
 }
+
+// ---------- 首屏大字：任何语言、任何屏幕都排成两行 ----------
+// 每行不换行；放不下时按比例缩小字号，直到最长的一行正好放下
+function fitHero() {
+  const h1 = document.querySelector<HTMLElement>(".hero h1");
+  if (!h1) return;
+  h1.style.whiteSpace = "nowrap";
+  h1.style.maxWidth = "100%"; // 不让标题本身撑得比页面还宽，这样才量得出放不放得下
+  h1.style.fontSize = "";
+  for (let i = 0; i < 2; i++) {
+    const size = parseFloat(getComputedStyle(h1).fontSize);
+    const avail = h1.clientWidth;
+    const need = h1.scrollWidth;
+    if (!(avail > 0 && need > avail)) break;
+    h1.style.fontSize = `${Math.floor(size * (avail / need) * 0.98)}px`;
+  }
+}
+let fitTimer = 0;
+window.addEventListener("resize", () => {
+  window.clearTimeout(fitTimer);
+  fitTimer = window.setTimeout(fitHero, 100);
+});
+void document.fonts.ready.then(fitHero);
 
 document.getElementById("lang-select")?.addEventListener("change", (e) => {
   const v = (e.target as HTMLSelectElement).value;

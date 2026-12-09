@@ -118,18 +118,6 @@ nav {
   50% { opacity: 1; transform: translate(-50%,-50%) scale(1.12); }
 }
 
-.hero-badge {
-  display: inline-flex; align-items: center; gap: 8px;
-  border: 1px solid rgba(201,168,76,0.35);
-  color: var(--gold); font-size: 10px; letter-spacing: 0.18em;
-  text-transform: uppercase; padding: 6px 16px; margin-bottom: 36px;
-  animation: fadeUp 0.7s ease both;
-}
-.hero-badge::before {
-  content: ''; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--green); box-shadow: 0 0 8px var(--green);
-  animation: blink 1.5s ease infinite;
-}
 
 /* HERO headings */
 
