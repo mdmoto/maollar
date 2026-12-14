@@ -1,4 +1,4 @@
-import { fromPostgresJs } from "@maollar/core";
+import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import { createKeyPairSignerFromBytes } from "@solana/kit";
 import postgres from "postgres";
 import { rpcChain } from "./chain.js";
@@ -40,7 +40,7 @@ async function run(e: Env) {
   const hot = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(e.SIGNER_SECRET_KEY) as number[]));
   const chain = await rpcChain({ rpcUrl: e.SOLANA_RPC_URL, network: "devnet", mint: e.MAO_MINT, reserveOwner: e.MAO_RESERVE_ADDRESS, hot });
   await assertNotMainnet(chain);
-  const sql = postgres(e.DB.connectionString, { max: 2, fetch_types: false });
+  const sql = postgres(e.DB.connectionString, { ...POSTGRES_JS_OPTIONS, max: 2 });
   try {
     const db = fromPostgresJs(sql as never);
     const cfg = config(e);

@@ -19,3 +19,6 @@ coverage/
 
 # 兑换签名服务的本地 Devnet 钥匙（apps/signer/scripts/devnet-setup.ts 生成）
 .devnet/
+
+# 预览部署时生成的 Wrangler 配置（scripts/deploy-preview.mjs）
+wrangler.preview.json

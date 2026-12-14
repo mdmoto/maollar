@@ -1,4 +1,4 @@
-import { fromPostgresJs } from "@maollar/core";
+import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import { domainKernel, repriceAll } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
@@ -21,6 +21,8 @@ import type { Services } from "./protocol/registry.js";
 type Env = {
   APP_VERSION: string;
   ENVIRONMENT: string;
+  /** 只用于预览环境：没有 Airwallex 时的固定人民币兑美元汇率，例如 "0.1381" */
+  FX_FIXED_CNY_USD?: string;
   MEDIA_BASE_URL?: string;
   RP_ID?: string;
   ORIGINS?: string;
@@ -76,7 +78,12 @@ const list = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim()
 // 同一个 Worker 实例内复用 Airwallex 访问令牌
 let fxMemo: { key: string; fn: Services["fx"] } | null = null;
 function fxFor(e: Env): Services["fx"] {
-  if (!e.AIRWALLEX_CLIENT_ID || !e.AIRWALLEX_API_KEY) return async () => null;
+  if (!e.AIRWALLEX_CLIENT_ID || !e.AIRWALLEX_API_KEY) {
+    // 预览环境没有 Airwallex 时用固定的演示汇率，只在 ENVIRONMENT = "preview" 时生效，生产环境不会用到
+    const fixed = e.ENVIRONMENT === "preview" ? e.FX_FIXED_CNY_USD : undefined;
+    if (fixed && /^\d+\.\d+$/.test(fixed)) return async (c) => (c === "CNY" ? { usdRate: fixed, source: "preview-fixed", at: new Date().toISOString() } : null);
+    return async () => null;
+  }
   const environment = e.AIRWALLEX_ENV === "production" ? "production" : "sandbox";
   const key = `${e.AIRWALLEX_CLIENT_ID}:${environment}`;
   if (fxMemo?.key !== key) fxMemo = { key, fn: airwallexFx({ clientId: e.AIRWALLEX_CLIENT_ID, apiKey: e.AIRWALLEX_API_KEY, environment }) };
@@ -147,7 +154,7 @@ function services(env: unknown): Services {
 function db(env: unknown) {
   const e = env as Env;
   if (!e.DB) throw new Error("DB binding (Hyperdrive) is not configured");
-  return fromPostgresJs(postgres(e.DB.connectionString, { max: 5, fetch_types: false }) as never);
+  return fromPostgresJs(postgres(e.DB.connectionString, { ...POSTGRES_JS_OPTIONS, max: 5 }) as never);
 }
 
 const app = createApp({ version: "1.0.0", operations: OPERATIONS, services, db });

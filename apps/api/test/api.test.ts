@@ -7,7 +7,7 @@ import { z } from "zod/v4";
 import { createApp } from "../src/app.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import { defineOperation } from "../src/protocol/registry.js";
-import { testServices } from "./helpers.js";
+import { testDb, testServices } from "./helpers.js";
 
 let db: PGlite & Db;
 
@@ -48,9 +48,7 @@ const rpc = async (body: unknown) => {
 };
 
 beforeAll(async () => {
-  const pg = new PGlite();
-  for (const s of loadMigrationStatements()) await pg.exec(s);
-  db = pg as PGlite & Db;
+  db = await testDb();
   for (const [i, amount] of ["11.77", "20.00", "35.10"].entries()) {
     await commit(db, {
       streamType: "order",

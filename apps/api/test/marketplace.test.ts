@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import { sha256Hex } from "@maollar/shared";
-import { testServices } from "./helpers.js";
+import { testDb, testServices } from "./helpers.js";
 
 /**
  * 端到端：商家只做两件事（丢素材、确认属实），其余全部由 AI 通过 MCP 工具完成。
@@ -66,9 +66,7 @@ async function tool(actor: Actor | null, name: string, args: Record<string, unkn
 }
 
 beforeAll(async () => {
-  const pg = new PGlite();
-  for (const s of loadMigrationStatements()) await pg.exec(s);
-  db = pg as PGlite & Db;
+  db = await testDb();
 });
 
 describe("AI-native onboarding and listing over REST and MCP", () => {

@@ -1,0 +1,41 @@
+# 每次推送和合并请求都跑：类型检查、全部测试（PGlite），以及接口测试在真实 Postgres + postgres.js 上再跑一遍
+# （生产用的是 postgres.js；2026-12-14 发现过只在 postgres.js 下出现的 jsonb、数组参数问题）。
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -s typecheck
+      - run: pnpm -s test
+      - name: API tests on real Postgres (postgres.js)
+        run: pnpm --filter @maollar/api exec vitest run
+        env:
+          TEST_PG_URL: postgres://postgres:pw@localhost:5432/postgres
