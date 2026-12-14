@@ -117,6 +117,9 @@ const apiConfig = {
   },
   hyperdrive: [{ binding: "DB", id: hyperdriveId }],
   r2_buckets: [{ binding: "FILES", bucket_name: BUCKET }],
+  // 发验证码：maollar.com 已开通 Cloudflare 邮件路由。Workers 免费版只能发给邮件路由里已验证的收件地址
+  //（目前是负责人的邮箱）；给任意邮箱发需要 Workers 付费版（docs/07 A1）
+  send_email: [{ name: "EMAIL" }],
 };
 const apiConfigPath = join(root, "apps/api/wrangler.preview.json");
 writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
