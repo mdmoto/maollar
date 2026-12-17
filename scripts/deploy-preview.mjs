@@ -103,6 +103,9 @@ const apiConfig = {
   compatibility_flags: ["nodejs_compat"],
   workers_dev: true,
   observability: { enabled: true },
+  // 每个请求要和数据库往返很多次；数据库在新加坡（Neon），让 Cloudflare 把接口放到离数据库近的机房运行，
+  // 否则每次往返都要跨洋（2026-12-18 写示例数据时一件商品要一分多钟）
+  placement: { mode: "smart" },
   vars: {
     APP_VERSION: "1.0.0-preview",
     ENVIRONMENT: "preview",
