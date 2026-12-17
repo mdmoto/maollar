@@ -151,22 +151,43 @@ function services(env: unknown): Services {
   };
 }
 
-function db(env: unknown) {
-  const e = env as Env;
+/**
+ * 每个请求一个 postgres.js 客户端，请求结束后关闭（Workers 不允许跨请求复用连接；
+ * 不关闭的话连接会一直挂到实例回收，并发一高就会把连接数占满）。
+ */
+type Sql = ReturnType<typeof postgres>;
+const SQL = Symbol("sql");
+type WithSql = Env & { [SQL]?: Sql };
+const open = (e: Env) => {
   if (!e.DB) throw new Error("DB binding (Hyperdrive) is not configured");
-  return fromPostgresJs(postgres(e.DB.connectionString, { ...POSTGRES_JS_OPTIONS, max: 5 }) as never);
+  return postgres(e.DB.connectionString, { ...POSTGRES_JS_OPTIONS, max: 5 });
+};
+function db(env: unknown) {
+  const e = env as WithSql;
+  const sql = (e[SQL] ??= open(e));
+  return fromPostgresJs(sql as never);
 }
 
 const app = createApp({ version: "1.0.0", operations: OPERATIONS, services, db });
+type Ctx = { waitUntil(p: Promise<unknown>): void; passThroughOnException(): void };
 
 export default {
-  fetch: app.fetch,
+  async fetch(req: Request, env: Env, ctx: Ctx) {
+    const e: WithSql = { ...env };
+    try {
+      return await app.fetch(req, e, ctx as never);
+    } finally {
+      const sql = e[SQL];
+      if (sql) ctx.waitUntil(sql.end({ timeout: 5 }));
+    }
+  },
   /** 每日定时任务（wrangler.toml [triggers]）：按最新汇率和档位重算售价，只影响新订单 */
-  async scheduled(_event: unknown, env: unknown, ctx: { waitUntil(p: Promise<unknown>): void }) {
+  async scheduled(_event: unknown, env: Env, ctx: Ctx) {
+    const e: WithSql = { ...env };
     ctx.waitUntil(
-      repriceAll(db(env), domainKernel, fxFor(env as Env), { kind: "system", id: "daily-reprice" }).then((r) =>
-        console.log(JSON.stringify({ job: "daily-reprice", ...r })),
-      ),
+      repriceAll(db(e), domainKernel, fxFor(e), { kind: "system", id: "daily-reprice" })
+        .then((r) => console.log(JSON.stringify({ job: "daily-reprice", ...r })))
+        .finally(() => e[SQL]?.end({ timeout: 5 })),
     );
   },
 };

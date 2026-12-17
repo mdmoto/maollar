@@ -5,7 +5,7 @@ import { place } from "../format";
 import { useI18n } from "../i18n";
 import { SealIcon } from "./Seal";
 
-const PAGE = 10;
+const PAGE = 24;
 
 /** 先把这一批图片的宽高比读出来再排版，避免图片加载后卡片跳动 */
 function measure(items: CatalogItem[]): Promise<Record<string, number>> {

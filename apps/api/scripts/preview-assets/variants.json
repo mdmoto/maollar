@@ -1,0 +1,902 @@
+[
+ {
+  "file": "apron-sage-green.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "apron-teal.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "apron-sky-blue.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Sky blue",
+   "zh": "天蓝",
+   "th": "ฟ้า",
+   "ar": "أزرق سماوي"
+  }
+ },
+ {
+  "file": "apron-indigo.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "apron-purple.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "apron-plum.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "apron-rose.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "apron-red.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Red",
+   "zh": "红",
+   "th": "แดง",
+   "ar": "أحمر"
+  }
+ },
+ {
+  "file": "apron-terracotta.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Terracotta",
+   "zh": "陶土橙",
+   "th": "ส้มอิฐ",
+   "ar": "طيني"
+  }
+ },
+ {
+  "file": "apron-olive.jpg",
+  "base": "apron.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "bottle-navy-indigo.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "bottle-navy-purple.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "bottle-navy-plum.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "bottle-navy-rose.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "bottle-navy-red.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Red",
+   "zh": "红",
+   "th": "แดง",
+   "ar": "أحمر"
+  }
+ },
+ {
+  "file": "bottle-navy-mustard.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Mustard",
+   "zh": "芥末黄",
+   "th": "เหลืองมัสตาร์ด",
+   "ar": "خردلي"
+  }
+ },
+ {
+  "file": "bottle-navy-olive.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "bottle-navy-sage-green.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "bottle-navy-teal.jpg",
+  "base": "bottle-navy.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "mug-celadon-sage-green.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "mug-celadon-teal.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "mug-celadon-sky-blue.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Sky blue",
+   "zh": "天蓝",
+   "th": "ฟ้า",
+   "ar": "أزرق سماوي"
+  }
+ },
+ {
+  "file": "mug-celadon-indigo.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "mug-celadon-purple.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "mug-celadon-plum.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "mug-celadon-rose.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "mug-celadon-red.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Red",
+   "zh": "红",
+   "th": "แดง",
+   "ar": "أحمر"
+  }
+ },
+ {
+  "file": "mug-celadon-terracotta.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Terracotta",
+   "zh": "陶土橙",
+   "th": "ส้มอิฐ",
+   "ar": "طيني"
+  }
+ },
+ {
+  "file": "mug-celadon-olive.jpg",
+  "base": "mug-celadon.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "socks-indigo.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "socks-purple.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "socks-plum.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "socks-rose.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "socks-terracotta.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Terracotta",
+   "zh": "陶土橙",
+   "th": "ส้มอิฐ",
+   "ar": "طيني"
+  }
+ },
+ {
+  "file": "socks-mustard.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Mustard",
+   "zh": "芥末黄",
+   "th": "เหลืองมัสตาร์ด",
+   "ar": "خردلي"
+  }
+ },
+ {
+  "file": "socks-olive.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "socks-sage-green.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "socks-teal.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "socks-sky-blue.jpg",
+  "base": "socks.jpg",
+  "variant": {
+   "en": "Sky blue",
+   "zh": "天蓝",
+   "th": "ฟ้า",
+   "ar": "أزرق سماوي"
+  }
+ },
+ {
+  "file": "teapot-indigo.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "teapot-purple.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "teapot-plum.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "teapot-rose.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "teapot-red.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Red",
+   "zh": "红",
+   "th": "แดง",
+   "ar": "أحمر"
+  }
+ },
+ {
+  "file": "teapot-mustard.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Mustard",
+   "zh": "芥末黄",
+   "th": "เหลืองมัสตาร์ด",
+   "ar": "خردلي"
+  }
+ },
+ {
+  "file": "teapot-olive.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "teapot-sage-green.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "teapot-teal.jpg",
+  "base": "teapot.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "towel-sky-blue.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Sky blue",
+   "zh": "天蓝",
+   "th": "ฟ้า",
+   "ar": "أزرق سماوي"
+  }
+ },
+ {
+  "file": "towel-indigo.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Indigo",
+   "zh": "靛蓝",
+   "th": "คราม",
+   "ar": "نيلي"
+  }
+ },
+ {
+  "file": "towel-purple.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Purple",
+   "zh": "紫",
+   "th": "ม่วง",
+   "ar": "بنفسجي"
+  }
+ },
+ {
+  "file": "towel-plum.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Plum",
+   "zh": "梅子紫",
+   "th": "ม่วงพลัม",
+   "ar": "برقوقي"
+  }
+ },
+ {
+  "file": "towel-rose.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Rose",
+   "zh": "玫瑰粉",
+   "th": "ชมพูกุหลาบ",
+   "ar": "وردي"
+  }
+ },
+ {
+  "file": "towel-terracotta.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Terracotta",
+   "zh": "陶土橙",
+   "th": "ส้มอิฐ",
+   "ar": "طيني"
+  }
+ },
+ {
+  "file": "towel-mustard.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Mustard",
+   "zh": "芥末黄",
+   "th": "เหลืองมัสตาร์ด",
+   "ar": "خردلي"
+  }
+ },
+ {
+  "file": "towel-olive.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Olive",
+   "zh": "橄榄绿",
+   "th": "เขียวมะกอก",
+   "ar": "زيتوني"
+  }
+ },
+ {
+  "file": "towel-sage-green.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Sage green",
+   "zh": "鼠尾草绿",
+   "th": "เขียวเสจ",
+   "ar": "أخضر مريمي"
+  }
+ },
+ {
+  "file": "towel-teal.jpg",
+  "base": "towel.jpg",
+  "variant": {
+   "en": "Teal",
+   "zh": "青绿",
+   "th": "เขียวหัวเป็ด",
+   "ar": "أزرق مخضر"
+  }
+ },
+ {
+  "file": "board-classic.jpg",
+  "base": "board.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "board-light.jpg",
+  "base": "board.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "board-deep.jpg",
+  "base": "board.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "board-warm.jpg",
+  "base": "board.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "steamer-classic.jpg",
+  "base": "steamer.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "steamer-light.jpg",
+  "base": "steamer.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "steamer-deep.jpg",
+  "base": "steamer.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "steamer-warm.jpg",
+  "base": "steamer.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "utensils-classic.jpg",
+  "base": "utensils.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "utensils-light.jpg",
+  "base": "utensils.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "utensils-deep.jpg",
+  "base": "utensils.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "utensils-warm.jpg",
+  "base": "utensils.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "bowls-classic.jpg",
+  "base": "bowls.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "bowls-light.jpg",
+  "base": "bowls.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "bowls-deep.jpg",
+  "base": "bowls.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "bowls-warm.jpg",
+  "base": "bowls.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "tote-classic.jpg",
+  "base": "tote.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "tote-light.jpg",
+  "base": "tote.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "tote-deep.jpg",
+  "base": "tote.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "tote-warm.jpg",
+  "base": "tote.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "bottle-sand-classic.jpg",
+  "base": "bottle-sand.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "bottle-sand-light.jpg",
+  "base": "bottle-sand.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "bottle-sand-deep.jpg",
+  "base": "bottle-sand.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "bottle-sand-warm.jpg",
+  "base": "bottle-sand.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "mug-white-classic.jpg",
+  "base": "mug-white.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "mug-white-light.jpg",
+  "base": "mug-white.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "mug-white-deep.jpg",
+  "base": "mug-white.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "mug-white-warm.jpg",
+  "base": "mug-white.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ },
+ {
+  "file": "skillet-classic.jpg",
+  "base": "skillet.jpg",
+  "variant": {
+   "en": "Classic",
+   "zh": "经典",
+   "th": "คลาสสิก",
+   "ar": "كلاسيكي"
+  }
+ },
+ {
+  "file": "skillet-light.jpg",
+  "base": "skillet.jpg",
+  "variant": {
+   "en": "Light",
+   "zh": "浅色",
+   "th": "สีอ่อน",
+   "ar": "فاتح"
+  }
+ },
+ {
+  "file": "skillet-deep.jpg",
+  "base": "skillet.jpg",
+  "variant": {
+   "en": "Deep",
+   "zh": "深色",
+   "th": "สีเข้ม",
+   "ar": "داكن"
+  }
+ },
+ {
+  "file": "skillet-warm.jpg",
+  "base": "skillet.jpg",
+  "variant": {
+   "en": "Warm",
+   "zh": "暖色",
+   "th": "โทนอุ่น",
+   "ar": "دافئ"
+  }
+ }
+]

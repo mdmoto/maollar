@@ -7,7 +7,8 @@
  *
  *   API_URL=https://… DATABASE_URL=postgres://… AUTH_PEPPER=… ADMINS="…" pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
  *
- * 只在预览环境运行；目录已有商品时直接退出，不会重复写入。
+ * 只在预览环境运行。先写基础示例（目录为空时），再用 preview-catalog.ts 补到 SEED_TARGET 件（默认 500）；
+ * 已经够数时直接退出，不会重复写入。
  */
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import postgres from "postgres";
@@ -17,6 +18,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
+import { seedBulk } from "./preview-catalog.js";
 
 const need = (k: string) => {
   const v = process.env[k];
@@ -27,9 +29,11 @@ const API_URL = need("API_URL").replace(/\/$/, "");
 const sql = postgres(need("DATABASE_URL"), { ...POSTGRES_JS_OPTIONS, max: 2 });
 const db = fromPostgresJs(sql as never);
 
-const { rows } = await db.query<{ n: string }>("SELECT count(*)::text AS n FROM events WHERE type = 'ProductApproved'");
-if (Number(rows[0]?.n ?? 0) > 0) {
-  console.log(`catalog already has ${rows[0]!.n} approved products; nothing to seed`);
+const TARGET = Number(process.env.SEED_TARGET ?? 500);
+const approved = async () => Number((await db.query<{ n: string }>("SELECT count(*)::text AS n FROM events WHERE type = 'ProductApproved'")).rows[0]?.n ?? 0);
+const before = await approved();
+if (before >= TARGET) {
+  console.log(`catalog already has ${before} approved products; nothing to seed`);
   await sql.end();
   process.exit(0);
 }
@@ -75,6 +79,10 @@ const app = {
   },
 };
 
-const n = await seedCatalog(app, (email) => codes.get(email.toLowerCase()));
-console.log(`seeded ${n} approved products into the preview catalog`);
+const code = (email: string) => codes.get(email.toLowerCase());
+if (before === 0) console.log(`seeded ${await seedCatalog(app, code)} base products`);
+const existing = async (email: string) =>
+  (await db.query<{ principal_id: string }>("SELECT principal_id FROM accounts WHERE email = $1 AND kind = 'supplier' LIMIT 1", [email])).rows[0]?.principal_id ?? null;
+const bulk = await seedBulk(app, code, TARGET - (await approved()), existing);
+console.log(`seeded ${bulk} more; the preview catalog now has ${await approved()} approved products`);
 await sql.end();
