@@ -7,6 +7,9 @@
  *   PREVIEW_DATABASE_URL   Neon dev 分支的直连地址（不带 -pooler）
  *   PREVIEW_AUTH_PEPPER    预览环境专用的随机字符串
  *   PREVIEW_ADMINS         后台管理员，格式 "adam=邮箱"
+ * 可选：
+ *   PREVIEW_WEB_DOMAIN     买家端额外绑定的自有域名（如 m.maollar.com，域名须在同一个 Cloudflare 账号里）。
+ *                          在 CI 里部署时，这个域名上原有的 DNS 记录会被改为指向买家端
  *
  * 步骤：查 workers.dev 子域名 → 建 R2 桶和 Hyperdrive（已有就跳过）→ 数据库迁移 → 部署接口并设置密钥
  *      → 用接口地址构建五个前端并部署 → 目录为空时写入示例商品 → 输出各站地址。
@@ -65,6 +68,11 @@ if (!sub.ok || !sub.body.result?.subdomain) {
 const url = (name) => `https://${name}.${sub.body.result.subdomain}.workers.dev`;
 const URLS = Object.fromEntries(Object.entries(NAMES).map(([k, n]) => [k, url(n)]));
 
+// 买家端的对外地址：绑了自有域名就用自有域名（通行密钥、授权页、官网"去商城"链接都指向它），workers.dev 地址继续可用
+const WEB_DOMAIN = process.env.PREVIEW_WEB_DOMAIN?.trim() || "";
+const WEB_URL = WEB_DOMAIN ? `https://${WEB_DOMAIN}` : URLS.web;
+const notes = [];
+
 // 2. R2 桶（私有）
 if (!(await cf(`/r2/buckets/${BUCKET}`)).ok) {
   const r = await cf("/r2/buckets", { method: "POST", body: JSON.stringify({ name: BUCKET }) });
@@ -111,9 +119,9 @@ const apiConfig = {
   vars: {
     APP_VERSION: "1.0.0-preview",
     ENVIRONMENT: "preview",
-    RP_ID: new URL(URLS.web).hostname,
-    ORIGINS: [URLS.web, URLS.supplier, URLS.admin, URLS.transparency, URLS.home].join(","),
-    CONSENT_URL: `${URLS.web}/authorize`,
+    RP_ID: new URL(WEB_URL).hostname,
+    ORIGINS: [...new Set([WEB_URL, URLS.web, URLS.supplier, URLS.admin, URLS.transparency, URLS.home])].join(","),
+    CONSENT_URL: `${WEB_URL}/authorize`,
     MEDIA_BASE_URL: `${URLS.api}/media`,
     MAIL_FROM: "no-reply@maollar.com",
     AIRWALLEX_ENV: "sandbox",
@@ -153,25 +161,33 @@ const FRONTENDS = [
   ["supplier", "@maollar/supplier", {}],
   ["admin", "@maollar/admin", {}],
   ["transparency", "@maollar/transparency", {}],
-  ["home", "@maollar/home", { VITE_SHOP_URL: URLS.web, VITE_LEDGER_URL: URLS.transparency }],
+  ["home", "@maollar/home", { VITE_SHOP_URL: WEB_URL, VITE_LEDGER_URL: URLS.transparency }],
 ];
 for (const [app, pkg, extra] of FRONTENDS) {
   run("pnpm", ["--filter", pkg, "build"], { env: { VITE_API_BASE: URLS.api, ...extra } });
   const configPath = join(root, `apps/${app}/wrangler.preview.json`);
-  writeFileSync(
-    configPath,
-    JSON.stringify(
-      {
-        name: NAMES[app],
-        compatibility_date: COMPAT,
-        workers_dev: true,
-        assets: { directory: "./dist", not_found_handling: "single-page-application" },
-      },
-      null,
-      2,
-    ),
-  );
-  wrangler(["deploy", "-c", configPath]);
+  const config = {
+    name: NAMES[app],
+    compatibility_date: COMPAT,
+    workers_dev: true,
+    assets: { directory: "./dist", not_found_handling: "single-page-application" },
+  };
+  const domain = app === "web" ? WEB_DOMAIN : "";
+  if (domain) config.routes = [{ pattern: domain, custom_domain: true }];
+  writeFileSync(configPath, JSON.stringify(config, null, 2));
+  try {
+    wrangler(["deploy", "-c", configPath]);
+  } catch (err) {
+    if (!domain) throw err;
+    // 绑域名失败（多半是 API 令牌缺少该域名的 Workers Routes / DNS 编辑权限）：先不绑域名部署，部署不中断
+    delete config.routes;
+    writeFileSync(configPath, JSON.stringify(config, null, 2));
+    wrangler(["deploy", "-c", configPath]);
+    notes.push(
+      `⚠️ ${domain} 没绑上（见上面 wrangler 的报错）。可以在 Cloudflare 控制台手动绑：Workers & Pages → ${NAMES.web} → Settings → Domains & Routes → Add → Custom domain → ${domain}；` +
+        `或给 API 令牌加上 maollar.com 的 Workers Routes 和 DNS 编辑权限后重新部署。`,
+    );
+  }
 }
 
 // 7. 基础示例商品（目录为空时才写入，十几件，几分钟）。批量补到 500 件很慢，
@@ -185,12 +201,13 @@ const lines = [
   "## 预览环境地址",
   "",
   `- 官网：${URLS.home}`,
-  `- 商城（买家端）：${URLS.web}`,
+  `- 商城（买家端）：${WEB_URL}${WEB_DOMAIN ? `（也可用 ${URLS.web}）` : ""}`,
   `- 商家端：${URLS.supplier}`,
   `- 平台后台：${URLS.admin}`,
   `- 公开账本：${URLS.transparency}`,
   `- 接口：${URLS.api}/health`,
   "",
+  ...notes,
 ];
 console.log(lines.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
