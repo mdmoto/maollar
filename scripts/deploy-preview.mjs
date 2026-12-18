@@ -96,6 +96,8 @@ if (!hyperdriveId) {
 run("pnpm", ["--filter", "@maollar/db", "migrate"], { env: { DATABASE_URL } });
 
 // 5. 接口
+const dbUrl = new URL(DATABASE_URL);
+const DB_HOST = `${dbUrl.hostname}:${dbUrl.port || 5432}`;
 const apiConfig = {
   name: NAMES.api,
   main: "src/index.ts",
@@ -103,9 +105,9 @@ const apiConfig = {
   compatibility_flags: ["nodejs_compat"],
   workers_dev: true,
   observability: { enabled: true },
-  // 每个请求要和数据库往返很多次；数据库在新加坡（Neon），让 Cloudflare 把接口放到离数据库近的机房运行，
-  // 否则每次往返都要跨洋（2026-12-18 写示例数据时一件商品要一分多钟）
-  placement: { mode: "smart" },
+  // 每个请求要和数据库往返很多次；数据库在新加坡（Neon）。指定把接口放到离数据库主机最近的机房运行，
+  // 否则每次往返都要跨洋（2026-12-18 写示例数据时每分钟只有 3～4 件；当时用的 smart 模式没有生效）
+  placement: { mode: "targeted", host: DB_HOST },
   vars: {
     APP_VERSION: "1.0.0-preview",
     ENVIRONMENT: "preview",
@@ -126,7 +128,15 @@ const apiConfig = {
 };
 const apiConfigPath = join(root, "apps/api/wrangler.preview.json");
 writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
-wrangler(["deploy", "-c", apiConfigPath]);
+try {
+  wrangler(["deploy", "-c", apiConfigPath]);
+} catch {
+  // 账号暂不支持按主机指定位置时，退回自动选择（smart），部署不中断
+  console.log("targeted placement was not accepted; falling back to smart placement");
+  apiConfig.placement = { mode: "smart" };
+  writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
+  wrangler(["deploy", "-c", apiConfigPath]);
+}
 
 const dir = mkdtempSync(join(tmpdir(), "maollar-"));
 const secretsFile = join(dir, "secrets.json");

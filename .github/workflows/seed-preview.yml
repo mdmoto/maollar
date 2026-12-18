@@ -1,5 +1,5 @@
 # 预览环境：把示例商品补到指定件数（默认 500）。只能在 Actions 页面手动运行。
-# 写入很慢（接口和数据库不在同一地区时每分钟约 3～4 件，见 docs/07 B67），所以和部署分开；
+# 和部署分开运行（接口和数据库不在同一地区时每分钟只有 3～4 件，见 docs/07 B67）；
 # 到时间会自动停下，已写的保留，再运行一次接着补。
 name: Seed preview
 
@@ -32,6 +32,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # cf-placement 显示接口实际在哪个机房运行（如 remote-SIN 表示已就近新加坡数据库）
+      - name: Where the API runs
+        run: curl -sS -o /dev/null -D - https://maollar-api-preview.mdmoto.workers.dev/health | grep -i '^cf-placement' || echo "no cf-placement header (running at the edge)"
       - name: Seed
         run: pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
         env:
