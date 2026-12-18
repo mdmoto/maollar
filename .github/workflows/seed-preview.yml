@@ -1,0 +1,43 @@
+# 预览环境：把示例商品补到指定件数（默认 500）。只能在 Actions 页面手动运行。
+# 写入很慢（接口和数据库不在同一地区时每分钟约 3～4 件，见 docs/07 B67），所以和部署分开；
+# 到时间会自动停下，已写的保留，再运行一次接着补。
+name: Seed preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 目标商品数
+        default: "500"
+      minutes:
+        description: 最多运行多少分钟
+        default: "100"
+
+concurrency:
+  group: seed-preview
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Seed
+        run: pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
+        env:
+          API_URL: https://maollar-api-preview.mdmoto.workers.dev
+          DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+          AUTH_PEPPER: ${{ secrets.PREVIEW_AUTH_PEPPER }}
+          ADMINS: ${{ secrets.PREVIEW_ADMINS }},seed=admin@maollar.dev
+          SEED_TARGET: ${{ inputs.target }}
+          SEED_MINUTES: ${{ inputs.minutes }}

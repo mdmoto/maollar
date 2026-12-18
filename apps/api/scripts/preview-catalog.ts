@@ -34,7 +34,13 @@ const SUPPLIERS = Array.from({ length: 6 }, (_, i) => {
 /**
  * existing(email)：这家示例工厂已经建好时返回它的 supplierId（再次运行时复用，不重复邀请）。
  */
-export async function seedBulk(app: App, lastCode: (email: string) => string | undefined, need: number, existing: (email: string) => Promise<string | null>) {
+export async function seedBulk(
+  app: App,
+  lastCode: (email: string) => string | undefined,
+  need: number,
+  existing: (email: string) => Promise<string | null>,
+  deadline = Number.POSITIVE_INFINITY,
+) {
   if (need <= 0) return 0;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,6 +50,7 @@ export async function seedBulk(app: App, lastCode: (email: string) => string | u
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await app.request(`/v1/${op}`, {
+          signal: AbortSignal.timeout(30_000),
           method: "POST",
           headers: { "content-type": "application/json", "idempotency-key": key, ...(token ? { authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify(input),
@@ -66,7 +73,7 @@ export async function seedBulk(app: App, lastCode: (email: string) => string | u
   }
   async function get<T>(token: string, op: string, input: Record<string, string>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
-      const res = await app.request(`/v1/${op}?${new URLSearchParams(input)}`, { headers: { authorization: `Bearer ${token}` } });
+      const res = await app.request(`/v1/${op}?${new URLSearchParams(input)}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
       const body = (await res.json()) as T & { error?: { code: string; message: string } };
       if (res.ok) return body;
       if (attempt < 6 && res.status >= 500) {
@@ -162,7 +169,7 @@ export async function seedBulk(app: App, lastCode: (email: string) => string | u
   let done = 0;
   let next = 0;
   async function worker() {
-    while (next < todo.length) {
+    while (next < todo.length && Date.now() < deadline) {
       const i = next++;
       const plan = todo[i]!;
       const f = factories[i % factories.length]!;

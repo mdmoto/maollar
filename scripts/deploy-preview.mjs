@@ -164,9 +164,10 @@ for (const [app, pkg, extra] of FRONTENDS) {
   wrangler(["deploy", "-c", configPath]);
 }
 
-// 7. 示例商品（目录为空时才写入）
+// 7. 基础示例商品（目录为空时才写入，十几件，几分钟）。批量补到 500 件很慢，
+//    由单独的工作流 .github/workflows/seed-preview.yml 手动运行，不拖慢每次部署
 run("pnpm", ["--filter", "@maollar/api", "exec", "tsx", "scripts/seed-preview.ts"], {
-  env: { API_URL: URLS.api, DATABASE_URL, AUTH_PEPPER: PEPPER, ADMINS },
+  env: { API_URL: URLS.api, DATABASE_URL, AUTH_PEPPER: PEPPER, ADMINS, SEED_TARGET: "1" },
 });
 
 // 8. 地址

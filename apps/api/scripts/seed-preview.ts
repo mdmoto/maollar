@@ -8,7 +8,7 @@
  *   API_URL=https://… DATABASE_URL=postgres://… AUTH_PEPPER=… ADMINS="…" pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
  *
  * 只在预览环境运行。先写基础示例（目录为空时），再用 preview-catalog.ts 补到 SEED_TARGET 件（默认 500）；
- * 已经够数时直接退出，不会重复写入。
+ * 已经够数时直接退出，不会重复写入。SEED_MINUTES（默认不限）到时间就停下，已写的保留，下次运行接着补。
  */
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import postgres from "postgres";
@@ -83,6 +83,8 @@ const code = (email: string) => codes.get(email.toLowerCase());
 if (before === 0) console.log(`seeded ${await seedCatalog(app, code)} base products`);
 const existing = async (email: string) =>
   (await db.query<{ principal_id: string }>("SELECT principal_id FROM accounts WHERE email = $1 AND kind = 'supplier' LIMIT 1", [email])).rows[0]?.principal_id ?? null;
-const bulk = await seedBulk(app, code, TARGET - (await approved()), existing);
+const minutes = Number(process.env.SEED_MINUTES ?? 0);
+const deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Number.POSITIVE_INFINITY;
+const bulk = await seedBulk(app, code, TARGET - (await approved()), existing, deadline);
 console.log(`seeded ${bulk} more; the preview catalog now has ${await approved()} approved products`);
 await sql.end();
