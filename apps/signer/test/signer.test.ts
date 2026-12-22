@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { acct, readBalance, spendable, verifyLog, type Actor, type Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { domainKernel, exchangeCommands, exchangePaused, getExchange, type ExchangeLimits } from "@maollar/domain";
@@ -28,7 +29,7 @@ async function requestExchange(amount: string) {
 }
 
 beforeEach(async () => {
-  db = new PGlite() as PGlite & Db;
+  db = new PGlite({ extensions: { pg_trgm } }) as PGlite & Db;
   for (const s of loadMigrationStatements()) await db.exec(s);
   await earn("o1", "10");
   await ex.bindAddress(db, buyer, "byr_s", { address: ADDR, wallet: "Phantom" });

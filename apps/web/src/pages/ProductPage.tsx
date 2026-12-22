@@ -273,7 +273,7 @@ export function ProductPage() {
         <div className="section-head">
           <h2>{t("product.more")}</h2>
         </div>
-        <Feed category={p.category.split(".").slice(0, 2).join(".")} exclude={p.productId} limit={11} />
+        <Feed relatedTo={p.productId} limit={12} />
       </section>
     </>
   );

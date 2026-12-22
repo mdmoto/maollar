@@ -4,6 +4,8 @@ import {
   domainKernel,
   productCommands,
   searchProducts,
+  relatedProducts,
+  suggestSearch,
   supplierCommands,
   type CommandOptions,
 } from "@maollar/domain";
@@ -409,35 +411,62 @@ export const productListMine = defineOperation({
 
 const lang = z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/).default("en").describe("Buyer language: en, th, ar, zh …");
 
+const catalogItem = z.object({
+  productId: id,
+  title: z.string(),
+  category: z.string(),
+  supplierId: id,
+  supplierName: z.string(),
+  location: z.string().describe("City, province, country of the factory"),
+  fromPriceUsd: z.string().nullable(),
+  skuCount: z.number().int(),
+  image: z.string().nullable(),
+});
+
 export const catalogSearch = defineOperation({
   id: "catalog.search",
   kind: "query",
   audience: ["public"],
-  summary: { en: "Search listed products. Prices are zero-profit; every fact carries its provenance.", zh: "搜索在售商品。价格为零利润，每条事实都带来源等级。" },
+  summary: {
+    en: "Search listed products. Matches across all languages, tolerates typos and common synonyms, and ranks by relevance. Prices are zero-profit; every fact carries its provenance.",
+    zh: "搜索在售商品。跨语言匹配，容忍拼写错误和常见同义词，按相关度排序。价格为零利润，每条事实都带来源等级。",
+  },
   input: z.object({
     q: z.string().max(200).optional(),
     category: category.optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
-    after: id.optional().describe("Cursor from the previous page"),
+    after: z.string().regex(/^[A-Za-z0-9_~-]{1,64}$/).optional().describe("Cursor from the previous page"),
     lang,
   }),
   output: z.object({
-    items: z.array(
-      z.object({
-        productId: id,
-        title: z.string(),
-        category: z.string(),
-        supplierId: id,
-        supplierName: z.string(),
-        location: z.string().describe("City, province, country of the factory"),
-        fromPriceUsd: z.string().nullable(),
-        skuCount: z.number().int(),
-        image: z.string().nullable(),
-      }),
-    ),
+    items: z.array(catalogItem),
     next: z.string().nullable(),
+    approximate: z.boolean().optional().describe("True when no product matched every word, so products matching some of the words are shown"),
+    related: z.array(catalogItem).optional().describe("Similar products, given on the first page when there are few results"),
   }),
   handler: (input, ctx) => searchProducts(ctx.db(), input, { mediaBaseUrl: ctx.services.mediaBaseUrl, lang: input.lang }),
+});
+
+export const catalogSuggest = defineOperation({
+  id: "catalog.suggest",
+  kind: "query",
+  audience: ["public"],
+  summary: { en: "Search-box suggestions: product names that match what has been typed so far, typos included.", zh: "搜索框联想：和已输入内容匹配的商品名（拼错也能联想）。" },
+  input: z.object({ q: z.string().min(1).max(100), limit: z.coerce.number().int().min(1).max(10).default(8), lang }),
+  output: z.object({
+    suggestions: z.array(z.object({ text: z.string(), count: z.number().int(), productId: id, category: z.string() })),
+  }),
+  handler: (input, ctx) => suggestSearch(ctx.db(), input, { mediaBaseUrl: ctx.services.mediaBaseUrl, lang: input.lang }),
+});
+
+export const catalogRelated = defineOperation({
+  id: "catalog.related",
+  kind: "query",
+  audience: ["public"],
+  summary: { en: "Products related to a product: same category first, then the most similar names.", zh: "相关商品：先同类目，再按名称相似度。" },
+  input: z.object({ productId: id, limit: z.coerce.number().int().min(1).max(24).default(12), lang }),
+  output: z.object({ items: z.array(catalogItem) }),
+  handler: (input, ctx) => relatedProducts(ctx.db(), input, { mediaBaseUrl: ctx.services.mediaBaseUrl, lang: input.lang }),
 });
 
 export const catalogGetProduct = defineOperation({
@@ -496,6 +525,8 @@ export const MARKETPLACE_OPERATIONS = [
   productReview,
   productListMine,
   catalogSearch,
+  catalogSuggest,
+  catalogRelated,
   catalogGetProduct,
 ] as const;
 

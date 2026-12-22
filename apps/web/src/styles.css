@@ -1675,3 +1675,52 @@ fieldset.limits {
   padding-inline: 1rem;
   border: 1px solid var(--accent);
 }
+
+/* ---------- 搜索联想、相关商品 ---------- */
+.suggest {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  margin: 0;
+  padding: 0.3rem 0;
+  list-style: none;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+  max-height: min(60vh, 24rem);
+  overflow-y: auto;
+}
+.suggest li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+.suggest li[aria-selected="true"] {
+  background: var(--paper, #f4f4f2);
+}
+.suggest-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggest mark {
+  background: none;
+  color: inherit;
+  font-weight: var(--w-medium);
+}
+.search-note {
+  margin-block: 0 1rem;
+}
+.related {
+  margin-block-start: 2.5rem;
+  border-block-start: 1px solid var(--rule);
+  padding-block-start: 1.25rem;
+}
+.related h3 {
+  margin-block-end: 1rem;
+}

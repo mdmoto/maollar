@@ -1,37 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { useEffect } from "react";
+import { Link, Outlet, useLocation } from "react-router";
 import { SOURCE_URL, type Market } from "../api";
 import { useCart } from "../cart";
 import { LANGS, useI18n, type Lang } from "../i18n";
 import { en, th, ar } from "../messages";
 import { useInstallPrompt } from "../install";
+import { SearchBox } from "./SearchBox";
 import { useSession } from "../session";
 
 const LANG_NAMES: Record<Lang, string> = { en: en["lang.name"], th: th["lang.name"], ar: ar["lang.name"] };
 const MARKETS: Market[] = ["US", "TH", "SA"];
-
-function SearchBox() {
-  const { t } = useI18n();
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const [q, setQ] = useState(params.get("q") ?? "");
-  useEffect(() => {
-    setQ(params.get("q") ?? "");
-  }, [params]);
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    navigate(q.trim() ? `/?q=${encodeURIComponent(q.trim())}` : "/");
-  }
-  return (
-    <form className="search" role="search" onSubmit={submit}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <circle cx="11" cy="11" r="7" />
-        <path d="M20 20l-3.5-3.5" />
-      </svg>
-      <input type="search" aria-label={t("nav.search")} placeholder={t("nav.search")} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
-    </form>
-  );
-}
 
 export function Layout() {
   const { t, lang, setLang, market, setMarket } = useI18n();

@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { verifyLog, type Actor, type Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -28,7 +29,7 @@ async function rejects(p: Promise<unknown>, code: string) {
 }
 
 beforeEach(async () => {
-  const pg = new PGlite();
+  const pg = new PGlite({ extensions: { pg_trgm } });
   for (const s of loadMigrationStatements()) await pg.exec(s);
   db = pg as PGlite & Db;
 });

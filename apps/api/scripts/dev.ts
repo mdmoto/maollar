@@ -8,6 +8,7 @@
  */
 import { serve } from "@hono/node-server";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import type { Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { captureOrder, domainKernel, supplierCommands, type ListingExtractor } from "@maollar/domain";
@@ -21,7 +22,7 @@ import { anchorTreeHead, memoryChain, processPayouts, reconcile, type SignerConf
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BUYER_URL = process.env.BUYER_URL ?? "http://localhost:4174";
-const pg = new PGlite();
+const pg = new PGlite({ extensions: { pg_trgm } });
 for (const s of loadMigrationStatements()) await pg.exec(s);
 const db = pg as unknown as Db;
 

@@ -1,11 +1,12 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { beforeEach, describe, expect, it } from "vitest";
 import { assess, commit, KernelError, RISK_POLICY, refundStats, type AppendInput, type Db } from "../src/index.js";
 
 let db: PGlite & Db;
 beforeEach(async () => {
-  const pg = new PGlite();
+  const pg = new PGlite({ extensions: { pg_trgm } });
   for (const s of loadMigrationStatements()) await pg.exec(s);
   db = pg as PGlite & Db;
 });

@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import type { Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import type { Mailer } from "../src/auth/config.js";
@@ -24,7 +25,7 @@ export async function testDb() {
     for (const s of loadMigrationStatements()) await sql.unsafe(s);
     return fromPostgresJs(sql as never) as unknown as PGlite & Db;
   }
-  const pg = new PGlite();
+  const pg = new PGlite({ extensions: { pg_trgm } });
   for (const s of loadMigrationStatements()) await pg.exec(s);
   return pg as PGlite & Db;
 }

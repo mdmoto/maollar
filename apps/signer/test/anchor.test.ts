@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { latestTreeHead, rootAt, verifyTreeHead, type Actor, type Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { domainKernel, listAnchors } from "@maollar/domain";
@@ -16,7 +17,7 @@ async function event(n: number) {
 }
 
 beforeEach(async () => {
-  db = new PGlite() as PGlite & Db;
+  db = new PGlite({ extensions: { pg_trgm } }) as PGlite & Db;
   for (const s of loadMigrationStatements()) await db.exec(s);
   const keys = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
   publicKey = keys.publicKey;

@@ -124,6 +124,12 @@ describe("AI-native onboarding and listing over REST and MCP", () => {
     // 买家的 AI：公开目录
     const found = await tool(null, "catalog.search", { q: "สแตนเลส", lang: "th" });
     expect(found.items[0]).toMatchObject({ productId, title: "กระติกน้ำสุญญากาศสแตนเลส 500 มล.", fromPriceUsd: "12.20" });
+    // 拼错、跨语言、联想、相关商品
+    const typo = (await rest(null, "catalog.search", { q: "stainles botle", lang: "en" }, "GET")).body;
+    expect(typo.items[0]).toMatchObject({ productId });
+    const suggest = (await rest(null, "catalog.suggest", { q: "vacu", lang: "en" }, "GET")).body;
+    expect(suggest.suggestions[0]).toMatchObject({ productId, count: 1 });
+    expect((await rest(null, "catalog.related", { productId, lang: "en" }, "GET")).body.items).toEqual([]);
     const detail = (await rest(null, "catalog.getProduct", { productId, lang: "ar" }, "GET")).body;
     expect(detail.title).toBe("قارورة فراغ من الفولاذ المقاوم للصدأ 500 مل");
     expect(detail.jsonLd.offers).toMatchObject({ price: "12.20", priceCurrency: "USD" });

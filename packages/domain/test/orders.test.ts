@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { acct, posted, readBalance, verifyLog, type Actor, type Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
 import { formatAmount } from "@maollar/shared";
@@ -26,7 +27,7 @@ const buyer: Actor = { kind: "buyer", id: "byr_alice" };
 const address = { name: "Alice", line1: "1 Main St", city: "Austin", region: "TX", postalCode: "78701", country: "US" as const, phone: "+1 512 555 0100" };
 
 beforeEach(async () => {
-  const pg = new PGlite();
+  const pg = new PGlite({ extensions: { pg_trgm } });
   for (const s of loadMigrationStatements()) await pg.exec(s);
   db = pg as PGlite & Db;
 });
