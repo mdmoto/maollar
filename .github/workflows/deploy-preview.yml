@@ -39,5 +39,6 @@ jobs:
           PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
           PREVIEW_AUTH_PEPPER: ${{ secrets.PREVIEW_AUTH_PEPPER }}
           PREVIEW_ADMINS: ${{ secrets.PREVIEW_ADMINS }}
-          # 买家端绑定的自有域名（负责人 2026-12-18 决定：给客户演示用 m.maollar.com，替换原来 0.9 的手机商城）
-          PREVIEW_WEB_DOMAIN: m.maollar.com
+          # 买家端临时绑定的自有域名（负责人 2026-12-22 决定：shop 是网页端、m 是手机端，演示期间都指向预览买家端，
+          # 替换原来 0.9 的站点）。第一个是主地址
+          PREVIEW_WEB_DOMAINS: shop.maollar.com,m.maollar.com
