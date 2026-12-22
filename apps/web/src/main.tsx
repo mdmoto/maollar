@@ -5,6 +5,7 @@ import { CartProvider } from "./cart";
 import { Layout } from "./components/Layout";
 import { I18nProvider } from "./i18n";
 import { Account } from "./pages/Account";
+import { AppInstall } from "./pages/AppInstall";
 import { Assistants } from "./pages/Assistants";
 import { Cart } from "./pages/Cart";
 import { Checkout } from "./pages/Checkout";
@@ -50,6 +51,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="account" element={<Account />} />
                 <Route path="exchange" element={<Exchange />} />
                 <Route path="freeze" element={<Freeze />} />
+                <Route path="app" element={<AppInstall />} />
                 <Route path="*" element={<Home />} />
               </Route>
             </Routes>

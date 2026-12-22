@@ -66,6 +66,10 @@ export function securityHeaders(app: App): HeadersPlugin {
         "  Strict-Transport-Security: max-age=31536000; includeSubDomains",
         "  Cross-Origin-Opener-Policy: same-origin-allow-popups",
       ];
+      if (app === "web") {
+        // iOS 描述文件（见 apps/web/pwa.ts）：必须用这个类型，Safari 才会当作描述文件安装
+        lines.push("", "/maollar.mobileconfig", "  Content-Type: application/x-apple-aspen-config", '  Content-Disposition: attachment; filename="maollar.mobileconfig"');
+      }
       this.emitFile({ type: "asset", fileName: "_headers", source: `${lines.join("\n")}\n` });
     },
   };

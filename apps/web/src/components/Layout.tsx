@@ -4,6 +4,7 @@ import { SOURCE_URL, type Market } from "../api";
 import { useCart } from "../cart";
 import { LANGS, useI18n, type Lang } from "../i18n";
 import { en, th, ar } from "../messages";
+import { useInstallPrompt } from "../install";
 import { useSession } from "../session";
 
 const LANG_NAMES: Record<Lang, string> = { en: en["lang.name"], th: th["lang.name"], ar: ar["lang.name"] };
@@ -30,30 +31,6 @@ function SearchBox() {
       <input type="search" aria-label={t("nav.search")} placeholder={t("nav.search")} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
     </form>
   );
-}
-
-/** 安卓等浏览器允许安装时给出的事件（Chrome、Edge、三星浏览器有；Safari 没有） */
-type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
-
-function useInstallPrompt() {
-  const [ev, setEv] = useState<InstallPrompt | null>(null);
-  useEffect(() => {
-    // 不拦截浏览器自己的安装提示，只把事件留下来给页面上的"安装"按钮用
-    const keep = (e: Event) => setEv(e as InstallPrompt);
-    const done = () => setEv(null);
-    window.addEventListener("beforeinstallprompt", keep);
-    window.addEventListener("appinstalled", done);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", keep);
-      window.removeEventListener("appinstalled", done);
-    };
-  }, []);
-  if (!ev) return null;
-  return async () => {
-    await ev.prompt();
-    await ev.userChoice.catch(() => null);
-    setEv(null);
-  };
 }
 
 export function Layout() {
@@ -134,6 +111,8 @@ export function Layout() {
           <span>{t("footer.price")}</span>
           <span>
             {t("footer.source")} <a href={SOURCE_URL}>{t("footer.code")}</a>
+            {" · "}
+            <Link to="/app">{t("footer.app")}</Link>
             {" · "}
             {me ? <Link to="/orders">{t("nav.orders")}</Link> : <Link to="/signin">{t("nav.signIn")}</Link>}
           </span>

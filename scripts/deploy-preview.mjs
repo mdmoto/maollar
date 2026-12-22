@@ -75,6 +75,8 @@ const WEB_DOMAINS = (process.env.PREVIEW_WEB_DOMAINS ?? "")
   .map((d) => d.trim().toLowerCase())
   .filter(Boolean);
 const WEB_URL = WEB_DOMAINS.length ? `https://${WEB_DOMAINS[0]}` : URLS.web;
+// 手机端地址：iOS 描述文件里的图标打开它；有 m. 开头的自有域名就用它
+const MOBILE_URL = `https://${WEB_DOMAINS.find((d) => d.startsWith("m.")) ?? new URL(WEB_URL).host}`;
 // 通行密钥绑定的域：几个自有域名同属一个上级域名（如 maollar.com）时用上级域名，这样各个子域名都能用同一把通行密钥
 function passkeyDomain() {
   if (!WEB_DOMAINS.length) return new URL(URLS.web).hostname;
@@ -167,11 +169,11 @@ try {
 
 // 6. 前端：构建时写入接口地址，部署为只含静态文件的 Worker（单页应用回退到 index.html）
 const FRONTENDS = [
-  ["web", "@maollar/web", {}],
+  ["web", "@maollar/web", { VITE_MOBILE_URL: MOBILE_URL }],
   ["supplier", "@maollar/supplier", {}],
   ["admin", "@maollar/admin", {}],
   ["transparency", "@maollar/transparency", {}],
-  ["home", "@maollar/home", { VITE_SHOP_URL: WEB_URL, VITE_LEDGER_URL: URLS.transparency }],
+  ["home", "@maollar/home", { VITE_SHOP_URL: WEB_URL, VITE_LEDGER_URL: URLS.transparency, VITE_DOWNLOAD_URL: `${MOBILE_URL}/app` }],
 ];
 for (const [app, pkg, extra] of FRONTENDS) {
   run("pnpm", ["--filter", pkg, "build"], { env: { VITE_API_BASE: URLS.api, ...extra } });
@@ -212,6 +214,7 @@ const lines = [
   "## 预览环境地址",
   "",
   `- 官网：${URLS.home}`,
+  `- 安装页（iOS 描述文件、安卓安装）：${MOBILE_URL}/app`,
   `- 商城（买家端）：${WEB_DOMAINS.length ? `${WEB_DOMAINS.map((d) => `https://${d}`).join("、")}（也可用 ${URLS.web}）` : URLS.web}`,
   `- 商家端：${URLS.supplier}`,
   `- 平台后台：${URLS.admin}`,

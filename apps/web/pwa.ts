@@ -3,6 +3,9 @@
  * 构建时生成 manifest.webmanifest 和 sw.js。
  * sw.js 不缓存任何页面、图片或数据，所有请求照常走网络，只在断网时给一个提示页，避免用户看到旧版本。
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 type Plugin = {
   name: string;
   apply: "build";
@@ -41,6 +44,47 @@ self.addEventListener("fetch", (e) => {
 });
 `;
 
+/**
+ * iOS 描述文件（Web Clip）：在主屏幕放一个 MaoMall 图标，全屏打开手机地址。
+ * 标识沿用 0.9 下载页的，装过旧版的手机会直接替换成新的。未签名，安装时 iOS 会显示"未验证"。
+ */
+function mobileconfig(url: string): string {
+  const icon = readFileSync(fileURLToPath(new URL("../../packages/brand/assets/logo-180.png", import.meta.url))).toString("base64");
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>FullScreen</key><true/>
+      <key>Icon</key><data>${icon}</data>
+      <key>IsRemovable</key><true/>
+      <key>Label</key><string>MaoMall</string>
+      <key>PayloadDescription</key><string>MaoMall Web Clip</string>
+      <key>PayloadDisplayName</key><string>MaoMall</string>
+      <key>PayloadIdentifier</key><string>com.maollar.webclip.managed</string>
+      <key>PayloadType</key><string>com.apple.webClip.managed</string>
+      <key>PayloadUUID</key><string>77B634E5-B5E3-4B0F-97CC-D72E14A703F2</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>Precomposed</key><true/>
+      <key>URL</key><string>${esc(url)}</string>
+    </dict>
+  </array>
+  <key>PayloadDescription</key><string>Adds MaoMall to the home screen. It opens ${esc(url)} full screen.</string>
+  <key>PayloadDisplayName</key><string>MaoMall App</string>
+  <key>PayloadIdentifier</key><string>com.maollar.mobileconfig</string>
+  <key>PayloadOrganization</key><string>MaoMall</string>
+  <key>PayloadRemovalDisallowed</key><false/>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadUUID</key><string>A5E3F1F1-B5E3-4F0F-97CC-D72E14A703E1</string>
+  <key>PayloadVersion</key><integer>1</integer>
+</dict>
+</plist>
+`;
+}
+
 export function pwa(): Plugin {
   return {
     name: "maollar-pwa",
@@ -48,6 +92,8 @@ export function pwa(): Plugin {
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: JSON.stringify(manifest, null, 2) });
       this.emitFile({ type: "asset", fileName: "sw.js", source: sw });
+      const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+      this.emitFile({ type: "asset", fileName: "maollar.mobileconfig", source: mobileconfig(env.VITE_MOBILE_URL ?? "https://m.maollar.com") });
     },
   };
 }
