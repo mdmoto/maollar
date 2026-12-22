@@ -186,7 +186,12 @@ export function ProductPage() {
             ) : (
               <>
                 <p>
-                  <span className="num">{t("ship.estimate", { min: usd(estimate.minUsd), max: usd(estimate.maxUsd) })}</span>
+                  {/* 平台物流有很多条线路（含快递），下单时按最便宜的一条收，所以只显示起价 */}
+                  <span className="num">
+                    {estimate.mode === "platform" && estimate.routes > 1
+                      ? t("ship.from", { min: usd(estimate.minUsd) })
+                      : t("ship.estimate", { min: usd(estimate.minUsd), max: usd(estimate.maxUsd) })}
+                  </span>
                   {" · "}
                   {t("ship.days", { min: num(estimate.etaDays.min), max: num(estimate.etaDays.max) })}
                 </p>

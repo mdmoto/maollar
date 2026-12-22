@@ -80,6 +80,7 @@ export const en = {
 
   "ship.title": "Shipping to {country}",
   "ship.estimate": "About {min}–{max} per item",
+  "ship.from": "From {min} per item, by the cheapest route",
   "ship.days": "{min}–{max} days after it leaves the factory",
   "ship.exact": "Charged at cost, worked out from your address at checkout.",
   "ship.none": "This factory doesn't ship to {country} yet.",
@@ -360,6 +361,7 @@ export const th: Messages = {
 
   "ship.title": "ค่าส่งไป{country}",
   "ship.estimate": "ประมาณ {min}–{max} ต่อชิ้น",
+  "ship.from": "เริ่มต้น {min} ต่อชิ้น ตามเส้นทางที่ถูกที่สุด",
   "ship.days": "{min}–{max} วันหลังออกจากโรงงาน",
   "ship.exact": "คิดตามต้นทุนจริง คำนวณจากที่อยู่ของคุณตอนชำระเงิน",
   "ship.none": "โรงงานนี้ยังไม่ส่งไป{country}",
@@ -637,6 +639,7 @@ export const ar: Messages = {
 
   "ship.title": "الشحن إلى {country}",
   "ship.estimate": "نحو {min}–{max} للقطعة",
+  "ship.from": "من {min} للقطعة عبر أرخص مسار",
   "ship.days": "{min}–{max} يومًا بعد مغادرة المصنع",
   "ship.exact": "يُحتسب بسعر التكلفة حسب عنوانك عند الدفع.",
   "ship.none": "هذا المصنع لا يشحن إلى {country} بعد.",
