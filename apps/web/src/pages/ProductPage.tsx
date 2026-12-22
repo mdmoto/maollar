@@ -202,7 +202,10 @@ export function ProductPage() {
             )}
           </section>
 
-          <Receipt price={price} />
+          <Receipt
+            price={price}
+            shipping={estimate ? { priceUsd: estimate.minUsd, country: t(`market.${market}` as MessageKey), mode: estimate.mode, estimated: estimate.estimated } : null}
+          />
 
           {p.attestation && (
             <div className="sealed">

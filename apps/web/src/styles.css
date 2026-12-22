@@ -554,6 +554,15 @@ main {
   font-weight: var(--w-bold);
   font-size: var(--t-l);
 }
+/* 有运费时：售价是小计（单线），最后一行才是买家实际支付 */
+.working li.subtotal {
+  border-block-start: 1px solid var(--ink);
+  margin-block-start: -1px;
+  font-weight: var(--w-medium);
+}
+.working li.total .note {
+  font-weight: var(--w-regular, 400);
+}
 .working .foot {
   display: flex;
   justify-content: space-between;
