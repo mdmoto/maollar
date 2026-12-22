@@ -1,5 +1,5 @@
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
-import { cachedQuoter, domainKernel, repriceAll, withReferenceRates } from "@maollar/domain";
+import { cachedQuoter, domainKernel, repriceAll, warmShippingQuotes, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
@@ -205,6 +205,12 @@ export default {
         .then((r) => console.log(JSON.stringify({ job: "daily-reprice", ...r })))
         .then(() => cleanupOAuth(db(e)))
         .then((r) => console.log(JSON.stringify({ job: "oauth-cleanup", ...r })))
+        .then(async () => {
+          const carriers = carriersFor(e);
+          if (!carriers) return;
+          const r = await warmShippingQuotes(db(e), fxFor(e), carriers, { deadline: Date.now() + 10 * 60_000 });
+          console.log(JSON.stringify({ job: "warm-shipping-quotes", ...r }));
+        })
         .finally(() => e[SQL]?.end({ timeout: 5 })),
     );
   },

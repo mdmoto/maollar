@@ -5,7 +5,7 @@ import { DomainError, eventInput, id, loadStream, newId, usd, decimal, type Comm
 import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
-import { combineDims, MARKETS, packageDimsCm, packageWeightKg, REFERENCE_DESTINATIONS, REFERENCE_ROUTE, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market, type ParcelDims } from "./shipping.js";
+import { combineDims, dbCachedQuoter, MARKETS, packageDimsCm, packageWeightKg, REFERENCE_DESTINATIONS, REFERENCE_ROUTE, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market, type ParcelDims } from "./shipping.js";
 import { checkMandateLimits } from "./mandate.js";
 
 /**
@@ -145,9 +145,11 @@ export async function quoteOrder(
   db: Sql,
   fx: FxProvider,
   input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined; city?: string | undefined; state?: string | undefined },
-  carriers?: CarrierQuoter,
+  live?: CarrierQuoter,
 ) {
   if (!input.items.length) throw new DomainError("INCOMPLETE", "no items");
+  // 平台物流的报价走数据库缓存（24 小时），购物车和下单看到的是同一个价
+  const carriers = live ? dbCachedQuoter(db, live) : undefined;
   const rates = rateCache(fx);
   const lines: z.infer<typeof line>[] = [];
   const dims = new Map<string, ParcelDims | null>();
@@ -457,7 +459,8 @@ export async function refundOrder(
  * 产品页上的大致运费（负责人 2026-12-03）：按代表性目的地、单件重量，给出每个市场的价格区间和时效。
  * 平台物流取所有线路的最低到最高；商家模板最低等于最高。最终运费在下单时按实际地址计算。
  */
-export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, carriers?: CarrierQuoter, only?: Market) {
+export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, live?: CarrierQuoter, only?: Market) {
+  const carriers = live ? dbCachedQuoter(db, live) : undefined;
   const { rows } = await db.query<Record<string, unknown>>(
     "SELECT s.supplier_id, s.facts, p.status FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE s.id = $1",
     [skuId],
@@ -494,4 +497,34 @@ export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, 
     }),
   );
   return { skuId, weightKg, estimates: results.filter((x): x is Estimate => x !== null) };
+}
+
+/**
+ * 预先刷新在售商品的运费报价缓存（每天的定时任务调用）：按重量和尺寸去重，同样的包裹只问一次物流商。
+ * 这样买家打开商品页时不用等物流商几秒钟的实时报价。
+ */
+export async function warmShippingQuotes(db: Sql, fx: FxProvider, live: CarrierQuoter, opts: { concurrency?: number; deadline?: number } = {}) {
+  const { rows } = await db.query<{ id: string; facts: unknown }>(
+    "SELECT s.id, s.facts FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE p.status = 'approved' ORDER BY s.id",
+  );
+  const seen = new Set<string>();
+  const skus: string[] = [];
+  for (const r of rows) {
+    const facts = (typeof r.facts === "string" ? JSON.parse(r.facts) : r.facts) as Fact[];
+    const key = `${packageWeightKg(facts)}|${JSON.stringify(packageDimsCm(facts))}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    skus.push(r.id);
+  }
+  let next = 0;
+  let done = 0;
+  await Promise.all(
+    Array.from({ length: opts.concurrency ?? 3 }, async () => {
+      while (next < skus.length && Date.now() < (opts.deadline ?? Number.POSITIVE_INFINITY)) {
+        await shippingEstimates(db, fx, skus[next++]!, live).catch(() => undefined);
+        done++;
+      }
+    }),
+  );
+  return { parcels: skus.length, warmed: done };
 }

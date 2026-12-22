@@ -107,5 +107,23 @@ for (const { sha256 } of missing) {
   measured++;
 }
 if (missing.length) console.log(`recorded the size of ${measured} of ${missing.length} earlier images`);
+// 预先取一遍每种包裹的运费报价（写进 carrier_quotes 缓存），买家打开商品页时不用等物流商
+{
+  const { rows } = await db.query<{ id: string; w: string }>(
+    `SELECT DISTINCT ON (s.facts::text) s.id, s.facts::text AS w FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE p.status = 'approved'`,
+  );
+  let warmed = 0;
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < rows.length && Date.now() < deadline) {
+        const sku = rows[next++]!.id;
+        const res = await fetch(`${API_URL}/v1/catalog.shippingEstimate?skuId=${sku}`).catch(() => null);
+        if (res?.ok) warmed++;
+      }
+    }),
+  );
+  console.log(`warmed shipping quotes for ${warmed} of ${rows.length} parcel types`);
+}
 console.log(`the preview catalog now has ${await approved()} products on sale`);
 await sql.end();

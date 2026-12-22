@@ -6,3 +6,4 @@ export * from "./schema/buyers.js";
 export * from "./schema/commerce.js";
 export * from "./schema/exchange.js";
 export * from "./schema/search.js";
+export * from "./schema/carrier-quotes.js";

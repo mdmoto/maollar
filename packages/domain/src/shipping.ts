@@ -110,6 +110,32 @@ export function cachedQuoter(live: CarrierQuoter, opts: { ttlMs?: number; max?: 
   };
 }
 
+/**
+ * 数据库里的报价缓存（carrier_quotes 表，24 小时；每天的定时任务会预先刷新在售商品的报价）：Worker 实例之间共享，商品页第二次打开就不用再等物流商。
+ * 参考运价的估算不缓存；缓存读写出错时直接去问物流商。
+ */
+export function dbCachedQuoter(db: Sql, live: CarrierQuoter, ttlHours = 24): CarrierQuoter {
+  return async (req) => {
+    const d = req.dimsCm;
+    const key = [req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
+    const hit = await db
+      .query<{ routes: unknown }>("SELECT routes FROM carrier_quotes WHERE key = $1 AND quoted_at > now() - make_interval(hours => $2::int)", [key, ttlHours])
+      .then((r) => r.rows[0])
+      .catch(() => undefined);
+    if (hit) return (typeof hit.routes === "string" ? JSON.parse(hit.routes) : hit.routes) as Awaited<ReturnType<CarrierQuoter>>;
+    const routes = await live(req);
+    if (routes.length && !routes.some((r) => r.route === REFERENCE_ROUTE)) {
+      await db
+        .query(
+          "INSERT INTO carrier_quotes (key, routes, quoted_at) VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET routes = EXCLUDED.routes, quoted_at = now()",
+          [key, JSON.stringify(routes)],
+        )
+        .catch(() => undefined);
+    }
+    return routes;
+  };
+}
+
 /** 实时报价的最近状态（每个 Worker 实例各自记录），在 /health 里显示，用来排查"为什么还是估算" */
 export type CarrierStatus = { live: boolean; lastOkAt: string | null; lastError: string | null; lastErrorAt: string | null };
 
