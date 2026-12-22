@@ -84,6 +84,8 @@ export const en = {
   "ship.exact": "Charged at cost, worked out from your address at checkout.",
   "ship.none": "This factory doesn't ship to {country} yet.",
   "ship.duties": "Import duties and taxes, if any, aren't included.",
+  "ship.reference": "Estimated from 4PX reference rates while the live rate isn't connected; the amount at checkout is the one charged.",
+  "ship.estimatedTag": "estimated",
 
   "agent.title": "Buying with an AI assistant?",
   "agent.body": "Give it this product ID. Your assistant can compare, get a quote and place the order through the MaoMall API; you approve the payment yourself.",
@@ -362,6 +364,8 @@ export const th: Messages = {
   "ship.exact": "คิดตามต้นทุนจริง คำนวณจากที่อยู่ของคุณตอนชำระเงิน",
   "ship.none": "โรงงานนี้ยังไม่ส่งไป{country}",
   "ship.duties": "ยังไม่รวมอากรขาเข้าและภาษี (ถ้ามี)",
+  "ship.reference": "ประมาณจากอัตราอ้างอิงของ 4PX ระหว่างที่ยังไม่ได้เชื่อมต่ออัตราจริง ยอดที่เรียกเก็บคือยอดตอนชำระเงิน",
+  "ship.estimatedTag": "ประมาณ",
 
   "agent.title": "ซื้อผ่านผู้ช่วย AI?",
   "agent.body": "ให้รหัสสินค้านี้กับผู้ช่วยของคุณ ผู้ช่วยสามารถเปรียบเทียบ ขอใบเสนอราคา และสั่งซื้อผ่าน MaoMall API ได้ ส่วนการชำระเงินคุณเป็นผู้ยืนยันเอง",
@@ -637,6 +641,8 @@ export const ar: Messages = {
   "ship.exact": "يُحتسب بسعر التكلفة حسب عنوانك عند الدفع.",
   "ship.none": "هذا المصنع لا يشحن إلى {country} بعد.",
   "ship.duties": "لا يشمل الرسوم الجمركية والضرائب إن وُجدت.",
+  "ship.reference": "تقدير من أسعار 4PX المرجعية إلى أن يُربط السعر الفعلي؛ المبلغ المحصَّل هو المبلغ عند الدفع.",
+  "ship.estimatedTag": "تقديري",
 
   "agent.title": "تشتري عبر مساعد ذكي؟",
   "agent.body": "أعطِ مساعدك رقم هذا المنتج. يستطيع المقارنة وطلب عرض سعر وإتمام الطلب عبر واجهة MaoMall البرمجية، أما الدفع فتوافق عليه بنفسك.",

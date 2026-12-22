@@ -171,6 +171,10 @@ export const productEvents = {
   ProductAttested: z.object({ productId: id, contentHash: sha256, statement: z.literal("product-content/v1") }).strict(),
   ProductApproved: z.object({ productId: id }).strict(),
   ProductRejected: z.object({ productId: id, reasonCode, note: z.string().max(1000).optional() }).strict(),
+  /** 下架：商家自己停售，或平台下架（违规、示例数据清理等）。下架后不再出现在目录里，也不能下单；已有订单不受影响 */
+  ProductDelisted: z.object({ productId: id, by: z.enum(["supplier", "admin"]), note: z.string().max(1000).optional() }).strict(),
+  /** 重新上架：按当前汇率和档位重新发布价格（同时写 PriceVersionPublished） */
+  ProductRelisted: z.object({ productId: id }).strict(),
   PriceVersionPublished: z
     .object({
       productId: id,
@@ -197,7 +201,7 @@ export const productEvents = {
     .strict(),
 };
 
-export type ProductStatus = "none" | "draft" | "attested" | "approved" | "rejected";
+export type ProductStatus = "none" | "draft" | "attested" | "approved" | "rejected" | "delisted";
 
 type Sku = {
   attributes: Record<string, string>;
@@ -211,6 +215,8 @@ type Sku = {
 export type ProductState = {
   version: number;
   status: ProductStatus;
+  /** 最近一次下架是谁做的：平台下架的只能由平台重新上架 */
+  delistedBy: "supplier" | "admin" | null;
   supplierId: string | null;
   details: { title: Record<string, string>; category: string; description: Record<string, string> } | null;
   sources: { sourceId: string; kind: string; sha256: string }[];
@@ -231,7 +237,7 @@ const EDITS = new Set([
 ]);
 
 export function evolveProduct(events: readonly StoredEvent[]): ProductState {
-  const s: ProductState = { version: 0, status: "none", supplierId: null, details: null, sources: [], media: [], skus: new Map() };
+  const s: ProductState = { version: 0, status: "none", delistedBy: null, supplierId: null, details: null, sources: [], media: [], skus: new Map() };
   for (const e of events) {
     s.version = e.streamVersion;
     const p = e.public as Record<string, any>;
@@ -287,6 +293,14 @@ export function evolveProduct(events: readonly StoredEvent[]): ProductState {
         break;
       case "ProductRejected":
         s.status = "rejected";
+        break;
+      case "ProductDelisted":
+        s.status = "delisted";
+        s.delistedBy = p.by;
+        break;
+      case "ProductRelisted":
+        s.status = "approved";
+        s.delistedBy = null;
         break;
       case "PriceVersionPublished": {
         const sku = s.skus.get(p.skuId);
@@ -594,6 +608,35 @@ export function productCommands(kernel: DomainKernel, fx: FxProvider) {
     },
 
     /** 审核通过时，同一事务写入审核结果和每个 SKU 的零利润价格版本 */
+    /** 下架：商家（或代商家的 AI）下架自己的商品，或平台下架任何商品 */
+    async delist(db: Db, actor: Actor, input: { productId: string; note?: string | undefined }, opts: CommandOptions = {}) {
+      const s = await getProduct(db, input.productId);
+      const by = actor.kind === "admin" ? "admin" : "supplier";
+      if (by === "supplier") requireSupplier(actor, s.supplierId!);
+      if (s.status !== "approved") throw new DomainError("INVALID_STATE", `product is ${s.status}`);
+      const r = await write(db, actor, s, input.productId, "ProductDelisted", { by, ...(input.note ? { note: input.note } : {}) }, opts);
+      return { seq: r.event.seq };
+    },
+
+    /** 重新上架：内容没改过才行（改过要重新盖章审核）；平台下架的只能由平台重新上架。价格按当前汇率和档位重新发布 */
+    async relist(db: Db, actor: Actor, input: { productId: string }, opts: CommandOptions = {}) {
+      const s = await getProduct(db, input.productId);
+      if (actor.kind !== "admin") {
+        requireSupplier(actor, s.supplierId!);
+        if (s.delistedBy === "admin") throw new DomainError("FORBIDDEN", "delisted by the platform; only the platform can relist it");
+      }
+      if (s.status !== "delisted") throw new DomainError("INVALID_STATE", `product is ${s.status}`);
+      const tier = await currentTier(db);
+      const rates = rateCache(fx);
+      const prices = [];
+      for (const [skuId, k] of s.skus) prices.push({ skuId, version: k.priceVersion + 1, ...(await priceFor(k.cost!, tier, rates)) });
+      const results = await kernel.commitBatch(db, [
+        eventInput(actor, PRODUCT_STREAM, input.productId, s.version, "ProductRelisted", { productId: input.productId }, opts),
+        ...prices.map((p, i) => eventInput(actor, PRODUCT_STREAM, input.productId, s.version + 1 + i, "PriceVersionPublished", { productId: input.productId, ...p })),
+      ]);
+      return { seq: results[0]!.event.seq };
+    },
+
     async review(
       db: Db,
       actor: Actor,

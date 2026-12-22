@@ -1,4 +1,4 @@
-# 预览环境：把示例商品补到指定件数（默认 500）。只能在 Actions 页面手动运行。
+# 预览环境：给示例商品加颜色规格，并下架以前"一个颜色一件"的示例商品。只能在 Actions 页面手动运行，可以重复运行。
 # 和部署分开运行（接口和数据库不在同一地区时每分钟只有 3～4 件，见 docs/07 B67）；
 # 到时间会自动停下，已写的保留，再运行一次接着补。
 name: Seed preview
@@ -6,12 +6,9 @@ name: Seed preview
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: 目标商品数
-        default: "500"
       minutes:
         description: 最多运行多少分钟
-        default: "100"
+        default: "30"
 
 # 新的运行开始时取消还没结束的旧运行（部署和写示例数据都可以重复执行），避免一次卡住的运行挡住后面所有的
 concurrency:
@@ -43,5 +40,4 @@ jobs:
           DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
           AUTH_PEPPER: ${{ secrets.PREVIEW_AUTH_PEPPER }}
           ADMINS: ${{ secrets.PREVIEW_ADMINS }},seed=admin@maollar.dev
-          SEED_TARGET: ${{ inputs.target }}
           SEED_MINUTES: ${{ inputs.minutes }}

@@ -8,6 +8,7 @@ import type { CarrierQuoter } from "@maollar/domain";
  *   请求体：country_code、weight（克）、post_code、city、state_or_province、长宽高（厘米）、cargocode=P
  *   返回：result = "1" 表示成功；data 为线路数组（可能是 JSON 字符串），lump_sum_fee 为总运费（人民币）
  * MD5 用 node:crypto（Workers 开启 nodejs_compat 后可用）。尚未用 1.0 的密钥实测（docs/07）。
+ * 接口没接通或出错时，由 withReferenceRates 改用参考运价估算（生产环境除外）。
  */
 export type FourPxConfig = { appKey: string; appSecret: string; baseUrl?: string; fetch?: typeof fetch };
 
@@ -33,9 +34,10 @@ export function fourPxQuoter(cfg: FourPxConfig): CarrierQuoter {
       ...(req.postalCode ? { post_code: req.postalCode } : {}),
       ...(req.city ? { city: req.city } : {}),
       ...(req.state ? { state_or_province: req.state } : {}),
-      length: "10",
-      width: "10",
-      height: "10",
+      // 包裹尺寸（厘米，取整）；不知道尺寸时按 10×10×10
+      length: String(Math.max(1, Math.ceil(req.dimsCm?.length ?? 10))),
+      width: String(Math.max(1, Math.ceil(req.dimsCm?.width ?? 10))),
+      height: String(Math.max(1, Math.ceil(req.dimsCm?.height ?? 10))),
       cargocode: "P",
     });
     const params = { app_key: cfg.appKey, format: "json", method: METHOD, timestamp: String(Date.now()), v: VERSION };

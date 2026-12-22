@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "react-router";
+import { REFERENCE_ROUTE } from "../api";
 import { useCart, type CartItem } from "../cart";
 import { Stepper } from "../components/Stepper";
 import { Summary } from "../components/Summary";
@@ -44,6 +45,7 @@ export function Cart() {
                   {ship && (
                     <span className="num">
                       {t("cart.route", { route: ship.route ?? "", min: num(ship.etaDays.min), max: num(ship.etaDays.max) })} · {usd(ship.priceUsd)}
+                      {ship.route === REFERENCE_ROUTE && <span className="xs muted"> · {t("ship.estimatedTag")}</span>}
                     </span>
                   )}
                 </div>

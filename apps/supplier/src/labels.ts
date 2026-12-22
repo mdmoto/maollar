@@ -4,6 +4,7 @@ export const PRODUCT_STATUS: Record<string, { text: string; tone: string }> = {
   attested: { text: "审核中", tone: "wait" },
   approved: { text: "在售", tone: "live" },
   rejected: { text: "未通过", tone: "no" },
+  delisted: { text: "已下架", tone: "" },
 };
 
 export const ORDER_STATUS: Record<string, string> = {

@@ -8,6 +8,7 @@ const TABS: [string | undefined, string][] = [
   ["attested", "待审核"],
   ["approved", "在售"],
   ["rejected", "已驳回"],
+  ["delisted", "已下架"],
   ["draft", "商家整理中"],
   [undefined, "全部"],
 ];

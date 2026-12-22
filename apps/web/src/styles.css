@@ -676,6 +676,16 @@ main {
   gap: 0.5rem;
   align-items: baseline;
 }
+.options label:has(.swatch) {
+  align-items: center;
+  padding-inline-start: 0.35rem;
+}
+.options .swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .options label:has(input:checked) {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);

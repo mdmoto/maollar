@@ -1,5 +1,5 @@
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
-import { domainKernel, repriceAll } from "@maollar/domain";
+import { domainKernel, repriceAll, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
@@ -105,6 +105,15 @@ function exchangeConfig(e: Env): Services["exchange"] {
   };
 }
 
+/**
+ * 平台物流报价：有 4PX 密钥就用实时报价。只有预览和本地开发环境在实时报价不可用时改用参考运价估算，
+ * 页面上标"估算"；其他环境（生产）不用参考运价，报不出价就提示暂不能发货。
+ */
+function carriersFor(e: Env): Services["carriers"] {
+  const live = e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET }) : null;
+  return e.ENVIRONMENT === "preview" || e.ENVIRONMENT === "development" ? withReferenceRates(live) : live;
+}
+
 function services(env: unknown): Services {
   const e = env as Env;
   if (!e.AUTH_PEPPER) throw new Error("AUTH_PEPPER secret is not set");
@@ -114,7 +123,7 @@ function services(env: unknown): Services {
     fx: fxFor(e),
     mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "MaoMall 猫楽商城" }) : unconfiguredMailer,
     files: r2Store(e.FILES),
-    carriers: e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET }) : null,
+    carriers: carriersFor(e),
     // 预付余额：负责人确认合规前保持关闭（WALLET_ENABLED = "true" 才开放）
     features: { wallet: e.WALLET_ENABLED === "true" },
     stripe:

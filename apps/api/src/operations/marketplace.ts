@@ -380,6 +380,34 @@ export const productReview = defineOperation({
   handler: (input, ctx) => once(ctx, (o) => products(ctx).review(ctx.db(), actorOf(ctx), input, o)),
 });
 
+export const productDelist = defineOperation({
+  id: "product.delist",
+  kind: "command",
+  audience: ["supplier", "agent", "admin"],
+  scope: "catalog.write",
+  summary: {
+    en: "Take a listed product off sale. It disappears from the catalog and can't be ordered; existing orders are unaffected. The supplier can relist it unless the platform delisted it.",
+    zh: "下架在售商品：从目录消失、不能再下单，已有订单不受影响。商家下架的可以自己重新上架，平台下架的只能由平台重新上架。",
+  },
+  input: z.object({ productId: id, note: z.string().max(1000).optional() }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => once(ctx, (o) => products(ctx).delist(ctx.db(), actorOf(ctx), input, o)),
+});
+
+export const productRelist = defineOperation({
+  id: "product.relist",
+  kind: "command",
+  audience: ["supplier", "agent", "admin"],
+  scope: "catalog.write",
+  summary: {
+    en: "Put a delisted product back on sale, unchanged. Prices are republished at today's rate.",
+    zh: "把下架的商品原样重新上架，价格按当天汇率重新发布。",
+  },
+  input: z.object({ productId: id }),
+  output: z.object(seqOut),
+  handler: (input, ctx) => once(ctx, (o) => products(ctx).relist(ctx.db(), actorOf(ctx), input, o)),
+});
+
 export const productListMine = defineOperation({
   id: "product.listMine",
   kind: "query",
@@ -523,6 +551,8 @@ export const MARKETPLACE_OPERATIONS = [
   productAttestationPreview,
   productAttest,
   productReview,
+  productDelist,
+  productRelist,
   productListMine,
   catalogSearch,
   catalogSuggest,

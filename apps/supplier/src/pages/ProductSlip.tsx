@@ -102,6 +102,20 @@ export function ProductSlip() {
     }
   }
 
+  async function toggleListing(listed: boolean) {
+    if (listed && !window.confirm("下架后买家看不到这件商品，也不能下单；已经下的订单照常发货。确定下架？")) return;
+    setWorking(true);
+    setError(null);
+    try {
+      await command(listed ? "product.delist" : "product.relist", { productId });
+      await load();
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function addMore() {
     setWorking(true);
     setError(null);
@@ -132,6 +146,14 @@ export function ProductSlip() {
       </div>
       {product.status === "rejected" && product.rejection && <p className="notice">未通过原因：{product.rejection.note ?? product.rejection.reasonCode}</p>}
       {product.status === "attested" && <p className="notice ok">已盖章提交，平台审核后自动上架。</p>}
+      {(product.status === "approved" || product.status === "delisted") && (
+        <p className="notice">
+          {product.status === "approved" ? "正在销售。暂时不想卖可以下架，随时能重新上架。" : "已下架，买家看不到。内容没改过的话可以直接重新上架。"}{" "}
+          <button type="button" className="quiet" disabled={working} onClick={() => void toggleListing(product.status === "approved")}>
+            {product.status === "approved" ? "下架" : "重新上架"}
+          </button>
+        </p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
 
       <article className="slip">

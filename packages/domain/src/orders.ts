@@ -5,7 +5,7 @@ import { DomainError, eventInput, id, loadStream, newId, usd, decimal, type Comm
 import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
-import { MARKETS, packageWeightKg, REFERENCE_DESTINATIONS, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market } from "./shipping.js";
+import { combineDims, MARKETS, packageDimsCm, packageWeightKg, REFERENCE_DESTINATIONS, REFERENCE_ROUTE, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market, type ParcelDims } from "./shipping.js";
 import { checkMandateLimits } from "./mandate.js";
 
 /**
@@ -150,6 +150,7 @@ export async function quoteOrder(
   if (!input.items.length) throw new DomainError("INCOMPLETE", "no items");
   const rates = rateCache(fx);
   const lines: z.infer<typeof line>[] = [];
+  const dims = new Map<string, ParcelDims | null>();
   for (const item of input.items) {
     const { rows } = await db.query<Record<string, unknown>>(
       `SELECT s.id, s.product_id, s.supplier_id, s.facts, s.cost, s.price, p.status
@@ -161,8 +162,10 @@ export async function quoteOrder(
     if (!r || r.status !== "approved") throw new DomainError("NOT_FOUND", `sku ${item.skuId} is not for sale`);
     const price = parse<Record<string, string | number>>(r.price);
     const cost = parse<Record<string, string | number>>(r.cost);
-    const weightKg = packageWeightKg(parse<Fact[]>(r.facts));
+    const facts = parse<Fact[]>(r.facts);
+    const weightKg = packageWeightKg(facts);
     if (!price || !weightKg) throw new DomainError("NOT_FOUND", `sku ${item.skuId} is not for sale`);
+    dims.set(item.skuId, packageDimsCm(facts));
     if (!Number.isInteger(item.qty) || item.qty < Number(cost?.moq ?? 1)) {
       throw new DomainError("INCOMPLETE", `minimum order quantity for ${item.skuId} is ${cost?.moq ?? 1}`, { skuId: item.skuId, moq: cost?.moq });
     }
@@ -187,11 +190,15 @@ export async function quoteOrder(
   for (const supplierId of [...new Set(lines.map((l) => l.supplierId))]) {
     const rule = await shippingRuleFor(db, supplierId, input.market);
     if (!rule) throw new DomainError("INCOMPLETE", `supplier ${supplierId} does not ship to ${input.market}`, { supplierId, market: input.market });
-    const weight = lines.filter((l) => l.supplierId === supplierId).reduce((w, l) => w + parseAmount(l.weightKg) * BigInt(l.qty), 0n);
+    const mine = lines.filter((l) => l.supplierId === supplierId);
+    const weight = mine.reduce((w, l) => w + parseAmount(l.weightKg) * BigInt(l.qty), 0n);
+    // 包裹尺寸：每件都有长宽高时才估，否则交给物流商按默认尺寸算
+    const sized = mine.map((l) => ({ dims: dims.get(l.skuId) ?? null, qty: l.qty }));
+    const dimsCm = sized.every((x) => x.dims) ? combineDims(sized as { dims: ParcelDims; qty: number }[]) : undefined;
     // 下单时取最便宜的线路；商家发货时可以选更合适的线路（差额处理见 docs/07）
     const [best] = await shippingOptions(
       rule,
-      { market: input.market, weightKg: formatAmount(weight), postalCode: input.postalCode, city: input.city, state: input.state },
+      { market: input.market, weightKg: formatAmount(weight), dimsCm, postalCode: input.postalCode, city: input.city, state: input.state },
       { rate: rates, carriers },
     );
     shipping.push({
@@ -457,15 +464,17 @@ export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, 
   );
   const r = rows[0];
   if (!r || r.status !== "approved") throw new DomainError("NOT_FOUND", `sku ${skuId} is not for sale`);
-  const weightKg = packageWeightKg((typeof r.facts === "string" ? JSON.parse(r.facts) : r.facts) as Fact[]);
+  const facts = (typeof r.facts === "string" ? JSON.parse(r.facts) : r.facts) as Fact[];
+  const weightKg = packageWeightKg(facts);
   if (!weightKg) throw new DomainError("NOT_FOUND", `sku ${skuId} has no shipping weight`);
+  const dimsCm = packageDimsCm(facts) ?? undefined;
   const rates = rateCache(fx);
-  const out: { market: Market; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: "supplier" | "platform"; routes: number }[] = [];
+  const out: { market: Market; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: "supplier" | "platform"; routes: number; estimated: boolean }[] = [];
   for (const market of MARKETS) {
     const rule = await shippingRuleFor(db, String(r.supplier_id), market);
     if (!rule) continue;
     try {
-      const options = await shippingOptions(rule, { market, weightKg, ...REFERENCE_DESTINATIONS[market] }, { rate: rates, carriers });
+      const options = await shippingOptions(rule, { market, weightKg, dimsCm, ...REFERENCE_DESTINATIONS[market] }, { rate: rates, carriers });
       out.push({
         market,
         minUsd: options[0]!.priceUsd,
@@ -473,6 +482,7 @@ export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, 
         etaDays: { min: Math.min(...options.map((o) => o.etaDays.min)), max: Math.max(...options.map((o) => o.etaDays.max)) },
         mode: options[0]!.payee === "supplier" ? "supplier" : "platform",
         routes: options.length,
+        estimated: options.every((o) => o.route === REFERENCE_ROUTE),
       });
     } catch (e) {
       if (!(e instanceof DomainError)) throw e; // 某个市场暂时报不出价就跳过，不影响其他市场

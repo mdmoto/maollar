@@ -1,9 +1,8 @@
 /**
- * 预览环境的批量示例目录：在基础示例（dev-seed.ts）之外，再加到约 500 件商品，用来感受翻页和瀑布流。
- *
- * 商品由基础示例的商品派生：换颜色或色调（图片在 preview-assets，由脚本生成）、换包装件数，
- * 价格按件数和固定折扣现算，仍然走零利润定价。全部通过公开接口写入，和真实商家、管理员走同一条路径。
- * 商家是 6 家"示例工厂"，名字里写明是示例，避免被当成真实商家。
+ * 预览环境的示例目录（2026-12-22 改为真实结构，负责人决定"十几款就十几款"）：
+ * 每款基础示例商品（dev-seed.ts）下面挂多个颜色规格，图片在 preview-assets（由 preview-assets-gen.py 生成）。
+ * 以前"一个颜色一件商品"的 6 家示例工厂的商品，由平台下架（账本只追加，不删除）。
+ * 全部通过公开接口写入，和真实商家、管理员走同一条路径；可以重复运行，已经做过的步骤会跳过。
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,9 +14,6 @@ type Variant = { file: string; base: string; variant: L };
 
 const dir = (name: string) => fileURLToPath(new URL(`./${name}`, import.meta.url));
 const VARIANTS = JSON.parse(readFileSync(dir("preview-assets/variants.json"), "utf8")) as Variant[];
-const PACKS = [1, 2, 3, 4, 5, 6];
-const packTitle = (n: number): L => ({ en: `pack of ${n}`, zh: `${n} 件装`, th: `แพ็ค ${n} ชิ้น`, ar: `عبوة من ${n}` });
-const join = (a: L, b: L, sep: string) => Object.fromEntries(Object.keys(a).map((k) => [k, `${a[k]}${k === "zh" ? "，" : sep}${b[k] ?? b.en}`]));
 
 /** 同一个输入每次都得到同样的小数（0–1），让价格浮动可重复 */
 function jitter(s: string) {
@@ -31,17 +27,16 @@ const SUPPLIERS = Array.from({ length: 6 }, (_, i) => {
   return { email: `factory${n}@seed.dev`, zh: `示例工厂 ${n}（预览数据）`, en: `Demo Factory ${n} (preview data)` };
 });
 
-/**
- * existing(email)：这家示例工厂已经建好时返回它的 supplierId（再次运行时复用，不重复邀请）。
- */
-export async function seedBulk(
-  app: App,
-  lastCode: (email: string) => string | undefined,
-  need: number,
-  existing: (email: string) => Promise<string | null>,
-  deadline = Number.POSITIVE_INFINITY,
-) {
-  if (need <= 0) return 0;
+/** seed-preview.ts 提供的数据库查询（只读） */
+export type PreviewLookup = {
+  supplierOf(email: string): Promise<string | null>;
+  approvedProductsOf(supplierId: string): Promise<string[]>;
+  productByTitle(supplierId: string, titleEn: string): Promise<string | null>;
+};
+
+type SkuRow = { id: string; attributes: Record<string, string>; facts: { key: string; value: unknown; unit?: string }[]; media_ids: string[] | null };
+
+export async function seedVariants(app: App, lastCode: (email: string) => string | undefined, look: PreviewLookup, deadline = Number.POSITIVE_INFINITY) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   /** 写操作：同一个幂等键重试，网络错误、5xx、409、429 时退避重试 */
@@ -84,7 +79,10 @@ export async function seedBulk(
     }
   }
   /** 登录；同一邮箱一分钟内只能要一次验证码，被限流时等一会儿再要 */
+  const tokens = new Map<string, string>();
   async function signIn(email: string) {
+    const had = tokens.get(email);
+    if (had) return had;
     for (let attempt = 0; ; attempt++) {
       const res = await app.request("/v1/auth.requestCode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
       if (res.ok) break;
@@ -94,97 +92,97 @@ export async function seedBulk(
       }
       throw new Error(`auth.requestCode ${email}: ${res.status}`);
     }
-    return (await call<{ token: string }>(null, "auth.verifyCode", { email, code: lastCode(email) })).token;
+    const token = (await call<{ token: string }>(null, "auth.verifyCode", { email, code: lastCode(email) })).token;
+    tokens.set(email, token);
+    return token;
   }
-  const uploaded = new Map<string, Promise<string>>();
-  function upload(token: string, path: string, mime: string) {
-    const cacheKey = `${token}:${path}`;
-    let p = uploaded.get(cacheKey);
-    if (!p) {
-      p = (async () => {
-        const bytes = readFileSync(dir(path));
-        const sha = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
-        for (let attempt = 0; ; attempt++) {
-          const res = await app.request(`/v1/files/${sha}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": mime, "content-length": String(bytes.length) }, body: bytes });
-          if (res.ok) return sha;
-          if (attempt < 6 && res.status >= 500) {
-            await sleep(500 * 2 ** attempt);
-            continue;
-          }
-          throw new Error(`upload ${path}: ${res.status} ${await res.text()}`);
-        }
-      })();
-      uploaded.set(cacheKey, p);
+  async function upload(token: string, path: string, mime: string) {
+    const bytes = readFileSync(dir(path));
+    const sha = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+    for (let attempt = 0; ; attempt++) {
+      const res = await app.request(`/v1/files/${sha}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": mime, "content-length": String(bytes.length) }, body: bytes });
+      if (res.ok) return sha;
+      if (attempt < 6 && res.status >= 500) {
+        await sleep(500 * 2 ** attempt);
+        continue;
+      }
+      throw new Error(`upload ${path}: ${res.status} ${await res.text()}`);
     }
-    return p;
+  }
+  /** 并发跑一组任务，到时间就不再开始新的 */
+  async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: n }, async () => {
+        while (next < items.length && Date.now() < deadline) await fn(items[next++]!);
+      }),
+    );
   }
 
-  // 1. 示例工厂：邀请、入驻、资料、审核通过、运费设置
   const admin = await signIn("admin@maollar.dev");
-  const factories: { supplierId: string; token: string }[] = [];
-  for (const s of SUPPLIERS) {
-    const had = await existing(s.email);
-    if (had) {
-      factories.push({ supplierId: had, token: await signIn(s.email) });
-      continue;
-    }
-    const { supplierId } = await call<{ supplierId: string }>(admin, "supplier.invite", { email: s.email });
-    const token = await signIn(s.email);
-    await call(token, "supplier.join", { supplierId });
-    await call(token, "supplier.updateProfile", { supplierId, companyName: s.zh, companyNameEn: s.en, province: "浙江", city: "义乌", categories: ["home.kitchen", "home.textiles", "fashion"] });
-    await call(token, "supplier.addDocument", { supplierId, docType: "business_license", sha256: await upload(token, "dev-assets/report.pdf", "application/pdf") });
-    const sp = await get<{ contentHash: string }>(token, "supplier.attestationPreview", { supplierId });
-    await call(token, "supplier.attest", { supplierId, contentHash: sp.contentHash });
-    await call(admin, "supplier.review", { supplierId, decision: "approve" });
-    for (const market of ["US", "TH", "SA"]) await call(token, "supplier.setShipping", { supplierId, market, rule: { mode: "platform", carrier: "4px", handlingDays: 2 } });
-    factories.push({ supplierId, token });
+
+  // 1. 以前"一个颜色一件"的示例工厂商品：平台下架
+  let delisted = 0;
+  for (const f of SUPPLIERS) {
+    const supplierId = await look.supplierOf(f.email);
+    if (!supplierId) continue;
+    const ids = await look.approvedProductsOf(supplierId);
+    await pool(ids, 6, async (productId) => {
+      await call(admin, "product.delist", { productId, note: "Preview data: replaced by products with colour variants" });
+      delisted++;
+      if (delisted % 50 === 0) console.log(`  delisted ${delisted}`);
+    });
   }
 
-  // 2. 商品清单：每张变体图 × 包装件数
-  type Plan = { title: L; description: L; category: string; image: string; facts: unknown[]; cny: string; moq: number; days: number };
-  const plans: Plan[] = [];
-  for (const pack of PACKS) {
-    for (const v of VARIANTS) {
-      const base = SEED.flatMap((s) => (s.pendingReview ? [] : s.products))
-        .filter((p) => !p.pendingReview)
-        .flatMap((p) => p.skus.map((k) => ({ p, k })))
-        .find(({ k }) => k.images[0] === v.base);
-      if (!base) continue;
-      const { p, k } = base;
-      let title = join(p.title, v.variant, " — ");
-      if (pack > 1) title = join(title, packTitle(pack), ", ");
-      const facts = k.facts.map((f) => {
-        if (f.key === "schema:color") return { ...f, value: v.variant };
-        if (f.key === "x:packageWeight" && pack > 1) return { ...f, value: (Number(f.value) * pack).toFixed(2) };
-        return f;
-      });
-      const unit = Number(k.cny) * (0.9 + 0.25 * jitter(v.file));
-      const cny = (unit * pack * (pack > 1 ? 0.92 : 1)).toFixed(2);
-      plans.push({ title, description: p.description, category: p.category, image: `preview-assets/${v.file}`, facts, cny, moq: 1, days: k.days });
-    }
-  }
-  const todo = plans.slice(0, need);
-
-  // 3. 并发写入：每件商品依次 草稿 → 图片 → SKU → 成本 → 盖章 → 审核
-  let done = 0;
-  let next = 0;
-  async function worker() {
-    while (next < todo.length && Date.now() < deadline) {
-      const i = next++;
-      const plan = todo[i]!;
-      const f = factories[i % factories.length]!;
-      const { productId } = await call<{ productId: string }>(f.token, "product.draft", { supplierId: f.supplierId, title: plan.title, category: plan.category, description: plan.description });
-      const { mediaId } = await call<{ mediaId: string }>(f.token, "product.addMedia", { productId, role: "image", sha256: await upload(f.token, plan.image, "image/jpeg") });
-      const { skuId } = await call<{ skuId: string }>(f.token, "product.declareSku", { productId, attributes: {}, facts: plan.facts, mediaIds: [mediaId] });
-      await call(f.token, "product.recordCost", { productId, skuId, currency: "CNY", amount: plan.cny, moq: plan.moq, leadTimeDays: plan.days });
-      const pp = await get<{ contentHash: string; missing: string[] }>(f.token, "product.attestationPreview", { productId });
+  // 2. 基础示例商品加颜色规格：商家改商品（退回草稿）→ 盖章 → 平台审核，和真实商家改商品一样
+  let enriched = 0;
+  let added = 0;
+  for (const s of SEED) {
+    if (s.pendingReview || Date.now() >= deadline) continue;
+    const supplierId = await look.supplierOf(s.email);
+    if (!supplierId) continue;
+    for (const p of s.products) {
+      if (p.pendingReview || Date.now() >= deadline) continue;
+      const productId = await look.productByTitle(supplierId, p.title.en!);
+      if (!productId) continue;
+      const t = await signIn(s.email);
+      const current = (await get<{ product: { status: string }; skus: SkuRow[] }>(t, "product.get", { productId })).skus;
+      if (current.length > p.skus.length) continue; // 已经加过
+      let changed = false;
+      const used = new Set(current.map((k) => k.attributes.color).filter(Boolean));
+      for (const k of p.skus) {
+        const variants = VARIANTS.filter((v) => v.base === k.images[0]);
+        if (!variants.length) continue;
+        const row = current.find((r) => JSON.stringify(r.attributes) === JSON.stringify(k.attributes));
+        // 变体图的第一张就是原图的颜色（色相不变或"经典"色调），用它给原来那个规格起颜色名
+        const [first, ...rest] = variants;
+        if (row && !row.attributes.color) {
+          const facts = row.facts.filter((f) => f.key !== "schema:color").map(({ key, value, unit }) => ({ key, value, ...(unit ? { unit } : {}) }));
+          await call(t, "product.declareSku", { productId, skuId: row.id, attributes: { color: first!.variant.en }, facts: [...facts, { key: "schema:color", value: first!.variant }], mediaIds: row.media_ids ?? [] });
+          used.add(first!.variant.en!);
+          changed = true;
+        }
+        for (const v of rest) {
+          if (used.has(v.variant.en!)) continue;
+          used.add(v.variant.en!);
+          const { mediaId } = await call<{ mediaId: string }>(t, "product.addMedia", { productId, role: "image", sha256: await upload(t, `preview-assets/${v.file}`, "image/jpeg") });
+          const facts = k.facts.filter((f) => f.key !== "schema:color").concat([{ key: "schema:color", value: v.variant }]);
+          const { skuId } = await call<{ skuId: string }>(t, "product.declareSku", { productId, attributes: { color: v.variant.en }, facts, mediaIds: [mediaId] });
+          // 不同颜色的出厂价在原价上下浮动一点（同一个颜色每次都一样）
+          const cny = (Number(k.cny) * (0.95 + 0.15 * jitter(v.file))).toFixed(2);
+          await call(t, "product.recordCost", { productId, skuId, currency: "CNY", amount: cny, moq: k.moq, leadTimeDays: k.days });
+          added++;
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      const pp = await get<{ contentHash: string; missing: string[] }>(t, "product.attestationPreview", { productId });
       if (pp.missing.length) throw new Error(`${productId} missing ${pp.missing.join(",")}`);
-      await call(f.token, "product.attest", { productId, contentHash: pp.contentHash });
+      await call(t, "product.attest", { productId, contentHash: pp.contentHash });
       await call(admin, "product.review", { productId, decision: "approve" });
-      done++;
-      if (done % 50 === 0) console.log(`  ${done}/${todo.length}`);
+      enriched++;
+      console.log(`  ${p.title.en}: ${used.size} colours`);
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker));
-  return done;
+  return { delisted, enriched, added };
 }

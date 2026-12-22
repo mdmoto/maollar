@@ -145,6 +145,11 @@ export function ProductPage() {
                         setAdded(false);
                       }}
                     />
+                    {(() => {
+                      // 有自己图片的规格显示一个小图，颜色多的时候好挑
+                      const img = images.find((m) => s.mediaIds.includes(m.mediaId));
+                      return img && skus.length > 2 ? <img className="swatch" src={img.url} alt="" width="28" height="28" /> : null;
+                    })()}
                     {optionLabel(s)}
                     <span className="xs muted num">{usd(s.price!.priceUsd)}</span>
                   </label>
@@ -186,7 +191,7 @@ export function ProductPage() {
                   {t("ship.days", { min: num(estimate.etaDays.min), max: num(estimate.etaDays.max) })}
                 </p>
                 <p className="muted xs">
-                  {t("ship.exact")} {t("ship.duties")}
+                  {estimate.estimated ? t("ship.reference") : t("ship.exact")} {t("ship.duties")}
                 </p>
               </>
             )}

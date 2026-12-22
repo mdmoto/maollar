@@ -74,7 +74,7 @@ export const catalogShippingEstimate = defineOperation({
   output: z.object({
     skuId: z.string(),
     weightKg: z.string(),
-    estimates: z.array(z.object({ market: z.string(), minUsd: z.string(), maxUsd: z.string(), etaDays: z.object({ min: z.number(), max: z.number() }), mode: z.string(), routes: z.number() })),
+    estimates: z.array(z.object({ market: z.string(), minUsd: z.string(), maxUsd: z.string(), etaDays: z.object({ min: z.number(), max: z.number() }), mode: z.string(), routes: z.number(), estimated: z.boolean().describe("True when the amount comes from reference rates rather than a live carrier quote") })),
   }),
   handler: (input, ctx) => shippingEstimates(ctx.db(), ctx.services.fx, input.skuId, ctx.services.carriers ?? undefined),
 });

@@ -108,7 +108,9 @@ export type Product = {
   skus: Sku[];
   jsonLd: Record<string, unknown>;
 };
-export type Estimate = { market: string; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: string; routes: number };
+export type Estimate = { market: string; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: string; routes: number; estimated?: boolean };
+/** 平台物流在实时报价接通前用参考运价估算时的线路名（与接口 REFERENCE_ROUTE 一致） */
+export const REFERENCE_ROUTE = "4px-estimate";
 export type QuoteLine = { lineId: string; productId: string; skuId: string; supplierId: string; qty: number; unitPriceUsd: string; lineTotalUsd: string };
 export type QuoteShipping = { supplierId: string; route?: string; priceUsd: string; weightKg: string; etaDays: { min: number; max: number } };
 export type Quote = { market: Market; lines: QuoteLine[]; shipping: QuoteShipping[]; totals: { itemsUsd: string; shippingUsd: string; totalUsd: string } };

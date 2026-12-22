@@ -7,8 +7,8 @@
  *
  *   API_URL=https://… DATABASE_URL=postgres://… AUTH_PEPPER=… ADMINS="…" pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
  *
- * 只在预览环境运行。先写基础示例（目录为空时），再用 preview-catalog.ts 补到 SEED_TARGET 件（默认 500）；
- * 已经够数时直接退出，不会重复写入。SEED_MINUTES（默认不限）到时间就停下，已写的保留，下次运行接着补。
+ * 只在预览环境运行。先写基础示例（目录为空时），再用 preview-catalog.ts 给每款商品加颜色规格、
+ * 下架以前"一个颜色一件"的示例商品。可以重复运行，做过的会跳过。SEED_MINUTES（默认不限）到时间就停下。
  */
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import postgres from "postgres";
@@ -18,7 +18,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
-import { seedBulk } from "./preview-catalog.js";
+import { seedVariants } from "./preview-catalog.js";
 
 const need = (k: string) => {
   const v = process.env[k];
@@ -29,14 +29,9 @@ const API_URL = need("API_URL").replace(/\/$/, "");
 const sql = postgres(need("DATABASE_URL"), { ...POSTGRES_JS_OPTIONS, max: 2 });
 const db = fromPostgresJs(sql as never);
 
-const TARGET = Number(process.env.SEED_TARGET ?? 500);
-const approved = async () => Number((await db.query<{ n: string }>("SELECT count(*)::text AS n FROM events WHERE type = 'ProductApproved'")).rows[0]?.n ?? 0);
-const before = await approved();
-if (before >= TARGET) {
-  console.log(`catalog already has ${before} approved products; nothing to seed`);
-  await sql.end();
-  process.exit(0);
-}
+const approved = async () => Number((await db.query<{ n: string }>("SELECT count(*)::text AS n FROM products_view WHERE status = 'approved'")).rows[0]?.n ?? 0);
+const before = Number((await db.query<{ n: string }>("SELECT count(*)::text AS n FROM events WHERE type = 'ProductApproved'")).rows[0]?.n ?? 0);
+const BASE_ONLY = process.env.SEED_TARGET === "1"; // 部署时只写基础示例，不做加规格、下架
 
 const codes = new Map<string, string>();
 const services: Services = {
@@ -81,10 +76,22 @@ const app = {
 
 const code = (email: string) => codes.get(email.toLowerCase());
 if (before === 0) console.log(`seeded ${await seedCatalog(app, code)} base products`);
-const existing = async (email: string) =>
-  (await db.query<{ principal_id: string }>("SELECT principal_id FROM accounts WHERE email = $1 AND kind = 'supplier' LIMIT 1", [email])).rows[0]?.principal_id ?? null;
+const look = {
+  async supplierOf(email: string) {
+    return (await db.query<{ principal_id: string }>("SELECT principal_id FROM accounts WHERE email = $1 AND kind = 'supplier' LIMIT 1", [email])).rows[0]?.principal_id ?? null;
+  },
+  async approvedProductsOf(supplierId: string) {
+    return (await db.query<{ id: string }>("SELECT id FROM products_view WHERE supplier_id = $1 AND status = 'approved' ORDER BY id", [supplierId])).rows.map((r) => r.id);
+  },
+  async productByTitle(supplierId: string, titleEn: string) {
+    return (await db.query<{ id: string }>("SELECT id FROM products_view WHERE supplier_id = $1 AND title->>'en' = $2 ORDER BY id LIMIT 1", [supplierId, titleEn])).rows[0]?.id ?? null;
+  },
+};
 const minutes = Number(process.env.SEED_MINUTES ?? 0);
 const deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Number.POSITIVE_INFINITY;
-const bulk = await seedBulk(app, code, TARGET - (await approved()), existing, deadline);
-console.log(`seeded ${bulk} more; the preview catalog now has ${await approved()} approved products`);
+if (!BASE_ONLY) {
+  const r = await seedVariants(app, code, look, deadline);
+  console.log(`delisted ${r.delisted} old demo products; added ${r.added} colour variants to ${r.enriched} products`);
+}
+console.log(`the preview catalog now has ${await approved()} products on sale`);
 await sql.end();

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import {
+  chargeableWeightKg,
+  combineDims,
+  packageDimsCm,
+  REFERENCE_ROUTE,
+  shippingOptions,
+  withReferenceRates,
+  type CarrierQuoter,
+  type ShippingRule,
+} from "../src/index.js";
+
+const rate = async () => ({ usdRate: "0.1381" });
+
+describe("shipping cost", () => {
+  it("reads dimensions in any unit, longest side first", () => {
+    expect(
+      packageDimsCm([
+        { key: "schema:width", value: "120", unit: "MMT" },
+        { key: "schema:height", value: "0.3", unit: "MTR" },
+        { key: "schema:depth", value: "8", unit: "CMT" },
+      ] as never),
+    ).toEqual({ length: 30, width: 12, height: 8 });
+    expect(packageDimsCm([{ key: "schema:width", value: "12", unit: "CMT" }] as never)).toBeNull();
+  });
+
+  it("charges the larger of actual and volumetric weight when the template asks for it", () => {
+    // 40×30×20 = 24000 cm³ ÷ 6000 = 4 kg，比实重 1 kg 大
+    expect(chargeableWeightKg("1", { length: 40, width: 30, height: 20 }, 6000)).toBe("4.000");
+    expect(chargeableWeightKg("1", { length: 40, width: 30, height: 20 }, undefined)).toBe("1");
+    expect(chargeableWeightKg("5", { length: 10, width: 10, height: 10 }, 6000)).toBe("5");
+  });
+
+  it("packs several items into one parcel by volume", () => {
+    expect(combineDims([{ dims: { length: 20, width: 10, height: 5 }, qty: 4 }])).toEqual({ length: 20, width: 10, height: 20 });
+  });
+
+  it("uses volumetric weight in a supplier's own template", async () => {
+    const rule: ShippingRule = { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 1, transitDaysMin: 7, transitDaysMax: 12, volumetricDivisor: 6000 };
+    const light = await shippingOptions(rule, { market: "US", weightKg: "0.4" }, { rate });
+    const bulky = await shippingOptions(rule, { market: "US", weightKg: "0.4", dimsCm: { length: 30, width: 20, height: 20 } }, { rate });
+    expect(light[0]!.cost).toBe("30.00000000");
+    // 12000 ÷ 6000 = 2 kg：首重 30 + 3 个续重 × 10
+    expect(bulky[0]!.cost).toBe("60.00000000");
+  });
+
+  it("falls back to reference rates when the live quote is missing or fails, and prefers the live quote", async () => {
+    const platform = { mode: "platform", carrier: "4px", handlingDays: 2 } as const;
+    const none = await shippingOptions(platform, { market: "US", weightKg: "0.8" }, { rate, carriers: withReferenceRates(null) });
+    expect(none).toHaveLength(1);
+    expect(none[0]).toMatchObject({ route: REFERENCE_ROUTE, currency: "CNY", cost: "107.00000000", etaDays: { min: 10, max: 17 } });
+
+    const broken: CarrierQuoter = async () => {
+      throw new Error("network");
+    };
+    expect((await shippingOptions(platform, { market: "TH", weightKg: "0.3" }, { rate, carriers: withReferenceRates(broken) }))[0]!.route).toBe(REFERENCE_ROUTE);
+
+    const live: CarrierQuoter = async (req) => [{ route: "PX-STD", currency: "CNY", cost: req.dimsCm ? "50" : "40" }];
+    const quoted = await shippingOptions(platform, { market: "US", weightKg: "0.8", dimsCm: { length: 10, width: 10, height: 10 } }, { rate, carriers: withReferenceRates(live) });
+    expect(quoted[0]).toMatchObject({ route: "PX-STD", cost: "50.00000000" });
+  });
+});

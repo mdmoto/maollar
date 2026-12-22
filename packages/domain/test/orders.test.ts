@@ -144,8 +144,8 @@ describe("platform logistics (4PX) and product-page estimates", () => {
     expect(e.weightKg).toBe("0.42000000");
     // US：商家模板 30 元 → 4.27 美元；TH：4PX 两条线路 41.80 / 93.60 元
     expect(e.estimates).toEqual([
-      { market: "US", minUsd: "4.27000000", maxUsd: "4.27000000", etaDays: { min: 9, max: 14 }, mode: "supplier", routes: 1 },
-      { market: "TH", minUsd: "5.95000000", maxUsd: "13.32000000", etaDays: { min: 7, max: 12 }, mode: "platform", routes: 2 },
+      { market: "US", minUsd: "4.27000000", maxUsd: "4.27000000", etaDays: { min: 9, max: 14 }, mode: "supplier", routes: 1, estimated: false },
+      { market: "TH", minUsd: "5.95000000", maxUsd: "13.32000000", etaDays: { min: 7, max: 12 }, mode: "platform", routes: 2, estimated: false },
     ]);
     // 没配置平台物流时，该市场不显示，不影响其他市场
     expect((await estimateShipping(db, fx, skuId)).estimates.map((x) => x.market)).toEqual(["US"]);

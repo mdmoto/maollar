@@ -251,3 +251,28 @@ describe("daily repricing (owner decision 2026-12-03)", () => {
     expect(r.failed).toHaveLength(1);
   });
 });
+
+describe("delisting", () => {
+  it("lets the supplier take a product off sale and put it back, but not undo a platform delisting", async () => {
+    const supplierId = await approvedSupplier();
+    const { productId } = await listedProduct(supplierId);
+    const inCatalog = async () => (await searchProducts(db, { limit: 10 }, { mediaBaseUrl: "m" })).items.map((i) => i.productId);
+
+    await products.delist(db, human(supplierId), { productId });
+    expect(await inCatalog()).toEqual([]);
+    expect((await view("products_view", productId)).status).toBe("delisted");
+    await rejects(products.delist(db, human(supplierId), { productId }), "INVALID_STATE");
+
+    await products.relist(db, ai(supplierId), { productId });
+    expect(await inCatalog()).toEqual([productId]);
+    // 重新上架发布了新的价格版本
+    expect((await db.query<{ price_version: number }>("SELECT price_version FROM skus_view WHERE product_id = $1", [productId])).rows[0]!.price_version).toBe(2);
+
+    await products.delist(db, admin, { productId, note: "preview data cleanup" });
+    await rejects(products.relist(db, human(supplierId), { productId }), "FORBIDDEN");
+    const other = await approvedSupplier();
+    await rejects(products.delist(db, human(other), { productId }), "FORBIDDEN");
+    await products.relist(db, admin, { productId });
+    expect(await inCatalog()).toEqual([productId]);
+  });
+});

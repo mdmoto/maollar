@@ -5,6 +5,7 @@ export const SUPPLIER_STATUS: Record<string, { text: string; tone: string }> = {
   submitted: { text: "待审核", tone: "wait" },
   approved: { text: "已通过", tone: "ok" },
   rejected: { text: "已驳回", tone: "no" },
+  delisted: { text: "已下架", tone: "" },
 };
 export const PRODUCT_STATUS: Record<string, { text: string; tone: string }> = {
   draft: { text: "商家整理中", tone: "" },

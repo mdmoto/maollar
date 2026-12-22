@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { query } from "../api";
+import { command, query } from "../api";
 import { useCounts } from "../components/Layout";
 import { Decide } from "../components/Decide";
 import { EVIDENCE_KINDS, FACT_NAMES, PRODUCT_REASONS, PRODUCT_STATUS, PROVENANCE, UNITS } from "../labels";
@@ -37,6 +37,35 @@ const factValue = (f: Fact) => {
   return f.unit ? `${v} ${UNITS[f.unit] ?? f.unit}` : v;
 };
 const byLang = (t: Record<string, string>) => Object.entries(t).sort(([a], [b]) => (Object.keys(LANG).indexOf(a) + 1 || 9) - (Object.keys(LANG).indexOf(b) + 1 || 9));
+
+/** 平台下架或重新上架（平台下架的商品，商家不能自己重新上架） */
+function ListingToggle({ productId, listed, onDone }: { productId: string; listed: boolean; onDone: () => Promise<unknown> }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    if (listed && !window.confirm("下架后买家看不到这件商品，也不能下单。已有订单不受影响。确定下架？")) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await command(listed ? "product.delist" : "product.relist", listed ? { productId, ...(note.trim() ? { note: note.trim() } : {}) } : { productId });
+      await onDone();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ marginTop: "0.75rem" }} className="stack">
+      {listed && <input placeholder="下架原因（选填，会写进账本）" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />}
+      <button type="button" className={listed ? "quiet" : ""} disabled={busy} onClick={() => void go()}>
+        {listed ? "下架" : "重新上架"}
+      </button>
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
 
 export function ProductDetail() {
   const { productId = "" } = useParams();
@@ -175,8 +204,9 @@ export function ProductDetail() {
             <div className="panel">
               <h3>审核</h3>
               <p className="muted" style={{ marginTop: "0.5rem" }}>
-                {p.status === "approved" ? "已上架。" : p.status === "rejected" ? "已驳回，等商家修改后重新盖章。" : "商家还没有盖章确认，暂不能审核。"}
+                {p.status === "approved" ? "已上架。" : p.status === "rejected" ? "已驳回，等商家修改后重新盖章。" : p.status === "delisted" ? "已下架，买家看不到，也不能下单。" : "商家还没有盖章确认，暂不能审核。"}
               </p>
+              {(p.status === "approved" || p.status === "delisted") && <ListingToggle productId={p.id} listed={p.status === "approved"} onDone={async () => (await reload(), await refreshCounts())} />}
             </div>
           )}
           <div className="panel">

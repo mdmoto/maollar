@@ -29,6 +29,8 @@ export const shippingRule = z
     transitDaysMin: z.number().int().min(1).max(90),
     transitDaysMax: z.number().int().min(1).max(120),
     carrier: z.string().max(100).optional(),
+    /** 体积重除数（厘米³/千克，常见 6000 或 8000）。填了就按 max(实重, 长×宽×高÷除数) 计费；不填只按实重 */
+    volumetricDivisor: z.number().int().min(1000).max(20000).optional(),
   })
   .strict();
 export type ShippingRule = z.infer<typeof shippingRule>;
@@ -60,6 +62,9 @@ export const REFERENCE_DESTINATIONS: Record<Market, { postalCode: string; city: 
   SA: { postalCode: "11564", city: "Riyadh" },
 };
 
+/** 包裹尺寸（厘米） */
+export type ParcelDims = { length: number; width: number; height: number };
+
 /** 物流商报价接口（平台统一物流用）：返回各条线路的总运费 */
 export type CarrierQuoter = (req: {
   carrier: "4px";
@@ -68,7 +73,68 @@ export type CarrierQuoter = (req: {
   city?: string | undefined;
   state?: string | undefined;
   weightKg: string;
+  dimsCm?: ParcelDims | undefined;
 }) => Promise<{ route: string; currency: "CNY" | "USD"; cost: string }[]>;
+
+/**
+ * 参考运价：物流商的实时报价接口还没接通（没有密钥）或暂时出错时，用它估算平台物流的运费。
+ * 数值是按 4PX 小包常见价位定的参考值（人民币，首重 0.5 kg + 每 0.5 kg 续重，体积重除数 8000），
+ * 不是签约价；接通实时报价后只在接口出错时才会用到。生产环境不启用（见 apps/api/src/index.ts）。
+ */
+export const REFERENCE_ROUTE = "4px-estimate";
+export const REFERENCE_TARIFF: Record<Market, ShippingRule> = {
+  US: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "75", stepWeightKg: "0.5", stepPrice: "32", handlingDays: 0, transitDaysMin: 8, transitDaysMax: 15, volumetricDivisor: 8000 },
+  TH: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "38", stepWeightKg: "0.5", stepPrice: "14", handlingDays: 0, transitDaysMin: 5, transitDaysMax: 10, volumetricDivisor: 8000 },
+  SA: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "68", stepWeightKg: "0.5", stepPrice: "28", handlingDays: 0, transitDaysMin: 8, transitDaysMax: 15, volumetricDivisor: 8000 },
+};
+
+/** 在实时报价前面包一层：没有实时报价器、报价出错或没有线路时，改用参考运价 */
+export function withReferenceRates(live: CarrierQuoter | null): CarrierQuoter {
+  return async (req) => {
+    if (live) {
+      try {
+        const routes = await live(req);
+        if (routes.length) return routes;
+      } catch {
+        /* 实时报价暂时不可用，下面用参考运价 */
+      }
+    }
+    const rule = REFERENCE_TARIFF[req.country];
+    return [{ route: REFERENCE_ROUTE, currency: rule.currency, cost: shippingCost(rule, chargeableWeightKg(req.weightKg, req.dimsCm, rule.volumetricDivisor)) }];
+  };
+}
+
+/** 计费重：有体积重除数和尺寸时取实重和体积重中较大的一个 */
+export function chargeableWeightKg(weightKg: string, dims: ParcelDims | undefined, divisor: number | undefined): string {
+  if (!dims || !divisor) return weightKg;
+  const volumetric = (dims.length * dims.width * dims.height) / divisor;
+  const actual = Number(weightKg);
+  return volumetric > actual ? (Math.ceil(volumetric * 1000) / 1000).toFixed(3) : weightKg;
+}
+
+/** 从规格事实读尺寸（厘米）；长宽高缺一个就返回 null */
+export function packageDimsCm(facts: readonly Fact[]): ParcelDims | null {
+  const cm = (key: string) => {
+    const f = facts.find((x) => x.key === key);
+    if (!f || typeof f.value !== "string") return null;
+    const v = Number(f.value);
+    if (!Number.isFinite(v) || v <= 0) return null;
+    return f.unit === "MMT" ? v / 10 : f.unit === "MTR" ? v * 100 : f.unit === "CMT" ? v : null;
+  };
+  const [a, b, c] = [cm("schema:depth"), cm("schema:width"), cm("schema:height")];
+  if (a === null || b === null || c === null) return null;
+  const [length, width, height] = [a, b, c].sort((x, y) => y - x) as [number, number, number];
+  return { length, width, height };
+}
+
+/** 多件商品装一个包裹的大致尺寸：长、宽取最大的一件，高按总体积折算 */
+export function combineDims(parts: { dims: ParcelDims; qty: number }[]): ParcelDims | undefined {
+  if (!parts.length) return undefined;
+  const length = Math.max(...parts.map((p) => p.dims.length));
+  const width = Math.max(...parts.map((p) => p.dims.width));
+  const volume = parts.reduce((v, p) => v + p.dims.length * p.dims.width * p.dims.height * p.qty, 0);
+  return { length, width, height: Math.max(1, Math.ceil(volume / (length * width))) };
+}
 
 export const shippingEvents = {
   SupplierShippingDeclared: z
@@ -133,7 +199,7 @@ export type ShippingQuote = {
  */
 export async function shippingOptions(
   rule: AnyShippingRule,
-  input: { market: Market; weightKg: string; postalCode?: string | undefined; city?: string | undefined; state?: string | undefined },
+  input: { market: Market; weightKg: string; dimsCm?: ParcelDims | undefined; postalCode?: string | undefined; city?: string | undefined; state?: string | undefined },
   deps: { rate(currency: string): Promise<{ usdRate: string } | null>; carriers?: CarrierQuoter | undefined },
 ): Promise<ShippingQuote[]> {
   const toUsd = async (currency: "CNY" | "USD", cost: string) => {
@@ -143,7 +209,7 @@ export async function shippingOptions(
     return convertToUsd(cost, r.usdRate);
   };
   if (!isPlatform(rule)) {
-    const cost = shippingCost(rule, input.weightKg);
+    const cost = shippingCost(rule, chargeableWeightKg(input.weightKg, input.dimsCm, rule.volumetricDivisor));
     const costUsd = await toUsd(rule.currency, cost);
     return [
       {
@@ -158,11 +224,11 @@ export async function shippingOptions(
     ];
   }
   if (!deps.carriers) throw new DomainError("FX_UNAVAILABLE", "platform logistics is not configured yet");
-  const routes = await deps.carriers({ carrier: rule.carrier, country: input.market, postalCode: input.postalCode, city: input.city, state: input.state, weightKg: input.weightKg });
+  const routes = await deps.carriers({ carrier: rule.carrier, country: input.market, postalCode: input.postalCode, city: input.city, state: input.state, weightKg: input.weightKg, dimsCm: input.dimsCm });
   if (!routes.length) throw new DomainError("INCOMPLETE", `${rule.carrier} has no route to ${input.market} for this parcel`);
-  const transit = PLATFORM_TRANSIT_DAYS[input.market];
   const out: ShippingQuote[] = [];
   for (const r of routes) {
+    const transit = r.route === REFERENCE_ROUTE ? { min: REFERENCE_TARIFF[input.market].transitDaysMin, max: REFERENCE_TARIFF[input.market].transitDaysMax } : PLATFORM_TRANSIT_DAYS[input.market];
     const costUsd = await toUsd(r.currency, r.cost);
     out.push({
       payee: `carrier:${rule.carrier}`,

@@ -174,6 +174,12 @@ const productProjectors: Record<string, Projector> = {
     const { productId, ...rejection } = e.public as Record<string, unknown>;
     await touch(tx, "products_view", String(productId), e, "status = 'rejected', rejection = $4::jsonb", [j(rejection)]);
   },
+  async ProductDelisted(tx, e) {
+    await touch(tx, "products_view", String(e.public.productId), e, "status = 'delisted'");
+  },
+  async ProductRelisted(tx, e) {
+    await touch(tx, "products_view", String(e.public.productId), e, "status = 'approved'");
+  },
   async PriceVersionPublished(tx, e) {
     const { productId, skuId, ...price } = e.public as Record<string, unknown>;
     await tx.query("UPDATE skus_view SET price = $2::jsonb, price_version = $3, updated_seq = $4 WHERE id = $1", [
