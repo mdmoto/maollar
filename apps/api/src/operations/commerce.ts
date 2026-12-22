@@ -70,13 +70,13 @@ export const catalogShippingEstimate = defineOperation({
     en: "Approximate shipping for one unit of a variant to each destination (price range and days). The exact amount is computed from the address at order time.",
     zh: "单件商品发往各国的大致运费（价格区间和天数）。准确运费在下单时按地址计算。",
   },
-  input: z.object({ skuId: id }),
+  input: z.object({ skuId: id, market: z.enum(MARKETS).optional().describe("Only this destination (faster)") }),
   output: z.object({
     skuId: z.string(),
     weightKg: z.string(),
     estimates: z.array(z.object({ market: z.string(), minUsd: z.string(), maxUsd: z.string(), etaDays: z.object({ min: z.number(), max: z.number() }), mode: z.string(), routes: z.number(), estimated: z.boolean().describe("True when the amount comes from reference rates rather than a live carrier quote") })),
   }),
-  handler: (input, ctx) => shippingEstimates(ctx.db(), ctx.services.fx, input.skuId, ctx.services.carriers ?? undefined),
+  handler: (input, ctx) => shippingEstimates(ctx.db(), ctx.services.fx, input.skuId, ctx.services.carriers ?? undefined, input.market),
 });
 
 // ---------- 下单 ----------

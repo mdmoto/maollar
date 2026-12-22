@@ -88,6 +88,28 @@ export const REFERENCE_TARIFF: Record<Market, ShippingRule> = {
   SA: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "68", stepWeightKg: "0.5", stepPrice: "28", handlingDays: 0, transitDaysMin: 8, transitDaysMax: 15, volumetricDivisor: 8000 },
 };
 
+/**
+ * 实时报价的缓存（每个 Worker 实例各自一份）：同一目的地、同样重量和尺寸 6 小时内不重复问物流商。
+ * 商品页的估算和购物车报价都会走到这里；下单时以当时算出的运费为准，所以缓存不影响结算。
+ */
+export function cachedQuoter(live: CarrierQuoter, opts: { ttlMs?: number; max?: number } = {}): CarrierQuoter {
+  const ttl = opts.ttlMs ?? 6 * 3600_000;
+  const max = opts.max ?? 500;
+  const cache = new Map<string, { at: number; routes: Awaited<ReturnType<CarrierQuoter>> }>();
+  return async (req) => {
+    const d = req.dimsCm;
+    const key = [req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.routes;
+    const routes = await live(req);
+    if (routes.length) {
+      if (cache.size >= max) cache.delete(cache.keys().next().value!);
+      cache.set(key, { at: Date.now(), routes });
+    }
+    return routes;
+  };
+}
+
 /** 实时报价的最近状态（每个 Worker 实例各自记录），在 /health 里显示，用来排查"为什么还是估算" */
 export type CarrierStatus = { live: boolean; lastOkAt: string | null; lastError: string | null; lastErrorAt: string | null };
 

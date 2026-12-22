@@ -41,7 +41,7 @@ export function ProductPage() {
   useEffect(() => {
     if (!sku) return;
     setEstimate(undefined);
-    query<{ estimates: Estimate[] }>("catalog.shippingEstimate", { skuId: sku.skuId }).then(
+    query<{ estimates: Estimate[] }>("catalog.shippingEstimate", { skuId: sku.skuId, market }).then(
       (r) => setEstimate(r.estimates.find((e) => e.market === market) ?? null),
       () => setEstimate(null),
     );

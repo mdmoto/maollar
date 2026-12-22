@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cachedQuoter,
   chargeableWeightKg,
   combineDims,
   packageDimsCm,
@@ -60,5 +61,15 @@ describe("shipping cost", () => {
     const live: CarrierQuoter = async (req) => [{ route: "PX-STD", currency: "CNY", cost: req.dimsCm ? "50" : "40" }];
     const quoted = await shippingOptions(platform, { market: "US", weightKg: "0.8", dimsCm: { length: 10, width: 10, height: 10 } }, { rate, carriers: withReferenceRates(live) });
     expect(quoted[0]).toMatchObject({ route: "PX-STD", cost: "50.00000000" });
+  });
+
+  it("asks the carrier once per destination, weight and size", async () => {
+    let calls = 0;
+    const q = cachedQuoter(async () => (calls++, [{ route: "A", currency: "CNY", cost: "10" }]));
+    const req = { carrier: "4px", country: "US", weightKg: "0.5" } as const;
+    await q(req);
+    await q(req);
+    await q({ ...req, weightKg: "0.6" });
+    expect(calls).toBe(2);
   });
 });

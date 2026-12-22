@@ -1,5 +1,5 @@
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
-import { domainKernel, repriceAll, withReferenceRates } from "@maollar/domain";
+import { cachedQuoter, domainKernel, repriceAll, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
@@ -115,7 +115,7 @@ function carriersFor(e: Env): Services["carriers"] {
   // 每个 Worker 实例只建一次，这样 /health 能看到跨请求的报价状态
   const key = `${e.ENVIRONMENT}|${e.FOURPX_APP_KEY ?? ""}|${e.FOURPX_APP_SECRET ? "s" : ""}`;
   if (carriersCache?.key === key) return carriersCache.quoter;
-  const live = e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET }) : null;
+  const live = e.FOURPX_APP_KEY && e.FOURPX_APP_SECRET ? cachedQuoter(fourPxQuoter({ appKey: e.FOURPX_APP_KEY, appSecret: e.FOURPX_APP_SECRET })) : null;
   const quoter = e.ENVIRONMENT === "preview" || e.ENVIRONMENT === "development" ? withReferenceRates(live) : live;
   carriersCache = { key, quoter };
   return quoter;

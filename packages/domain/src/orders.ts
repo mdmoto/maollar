@@ -457,7 +457,7 @@ export async function refundOrder(
  * 产品页上的大致运费（负责人 2026-12-03）：按代表性目的地、单件重量，给出每个市场的价格区间和时效。
  * 平台物流取所有线路的最低到最高；商家模板最低等于最高。最终运费在下单时按实际地址计算。
  */
-export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, carriers?: CarrierQuoter) {
+export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, carriers?: CarrierQuoter, only?: Market) {
   const { rows } = await db.query<Record<string, unknown>>(
     "SELECT s.supplier_id, s.facts, p.status FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE s.id = $1",
     [skuId],
@@ -469,13 +469,16 @@ export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, 
   if (!weightKg) throw new DomainError("NOT_FOUND", `sku ${skuId} has no shipping weight`);
   const dimsCm = packageDimsCm(facts) ?? undefined;
   const rates = rateCache(fx);
-  const out: { market: Market; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: "supplier" | "platform"; routes: number; estimated: boolean }[] = [];
-  for (const market of MARKETS) {
+  type Estimate = { market: Market; minUsd: string; maxUsd: string; etaDays: { min: number; max: number }; mode: "supplier" | "platform"; routes: number; estimated: boolean };
+  // 各市场同时去问物流商（实时报价每次要一两秒），只问一个市场时只算那一个
+  const markets = only ? [only] : MARKETS;
+  const results = await Promise.all(
+    markets.map(async (market): Promise<Estimate | null> => {
     const rule = await shippingRuleFor(db, String(r.supplier_id), market);
-    if (!rule) continue;
+    if (!rule) return null;
     try {
       const options = await shippingOptions(rule, { market, weightKg, dimsCm, ...REFERENCE_DESTINATIONS[market] }, { rate: rates, carriers });
-      out.push({
+      return {
         market,
         minUsd: options[0]!.priceUsd,
         maxUsd: options[options.length - 1]!.priceUsd,
@@ -483,10 +486,12 @@ export async function shippingEstimates(db: Sql, fx: FxProvider, skuId: string, 
         mode: options[0]!.payee === "supplier" ? "supplier" : "platform",
         routes: options.length,
         estimated: options.every((o) => o.route === REFERENCE_ROUTE),
-      });
+      };
     } catch (e) {
       if (!(e instanceof DomainError)) throw e; // 某个市场暂时报不出价就跳过，不影响其他市场
+      return null;
     }
-  }
-  return { skuId, weightKg, estimates: out };
+    }),
+  );
+  return { skuId, weightKg, estimates: results.filter((x): x is Estimate => x !== null) };
 }
