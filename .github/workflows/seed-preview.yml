@@ -13,9 +13,10 @@ on:
         description: 最多运行多少分钟
         default: "100"
 
+# 新的运行开始时取消还没结束的旧运行（部署和写示例数据都可以重复执行），避免一次卡住的运行挡住后面所有的
 concurrency:
   group: seed-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read

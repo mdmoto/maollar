@@ -9,9 +9,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 新的运行开始时取消还没结束的旧运行（部署和写示例数据都可以重复执行），避免一次卡住的运行挡住后面所有的
 concurrency:
   group: deploy-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
