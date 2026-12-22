@@ -88,20 +88,32 @@ export const REFERENCE_TARIFF: Record<Market, ShippingRule> = {
   SA: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "68", stepWeightKg: "0.5", stepPrice: "28", handlingDays: 0, transitDaysMin: 8, transitDaysMax: 15, volumetricDivisor: 8000 },
 };
 
+/** 实时报价的最近状态（每个 Worker 实例各自记录），在 /health 里显示，用来排查"为什么还是估算" */
+export type CarrierStatus = { live: boolean; lastOkAt: string | null; lastError: string | null; lastErrorAt: string | null };
+
 /** 在实时报价前面包一层：没有实时报价器、报价出错或没有线路时，改用参考运价 */
-export function withReferenceRates(live: CarrierQuoter | null): CarrierQuoter {
-  return async (req) => {
+export function withReferenceRates(live: CarrierQuoter | null): CarrierQuoter & { status: CarrierStatus } {
+  const status: CarrierStatus = { live: Boolean(live), lastOkAt: null, lastError: null, lastErrorAt: null };
+  const quoter = async (req: Parameters<CarrierQuoter>[0]) => {
     if (live) {
       try {
         const routes = await live(req);
-        if (routes.length) return routes;
-      } catch {
-        /* 实时报价暂时不可用，下面用参考运价 */
+        if (routes.length) {
+          status.lastOkAt = new Date().toISOString();
+          return routes;
+        }
+        status.lastError = `no route to ${req.country} for ${req.weightKg} kg`;
+        status.lastErrorAt = new Date().toISOString();
+      } catch (e) {
+        // 实时报价暂时不可用，下面用参考运价
+        status.lastError = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        status.lastErrorAt = new Date().toISOString();
       }
     }
     const rule = REFERENCE_TARIFF[req.country];
     return [{ route: REFERENCE_ROUTE, currency: rule.currency, cost: shippingCost(rule, chargeableWeightKg(req.weightKg, req.dimsCm, rule.volumetricDivisor)) }];
   };
+  return Object.assign(quoter, { status });
 }
 
 /** 计费重：有体积重除数和尺寸时取实重和体积重中较大的一个 */
@@ -224,7 +236,12 @@ export async function shippingOptions(
     ];
   }
   if (!deps.carriers) throw new DomainError("FX_UNAVAILABLE", "platform logistics is not configured yet");
-  const routes = await deps.carriers({ carrier: rule.carrier, country: input.market, postalCode: input.postalCode, city: input.city, state: input.state, weightKg: input.weightKg, dimsCm: input.dimsCm });
+  let routes: Awaited<ReturnType<CarrierQuoter>>;
+  try {
+    routes = await deps.carriers({ carrier: rule.carrier, country: input.market, postalCode: input.postalCode, city: input.city, state: input.state, weightKg: input.weightKg, dimsCm: input.dimsCm });
+  } catch (e) {
+    throw new DomainError("INCOMPLETE", `${rule.carrier} could not quote this parcel right now: ${e instanceof Error ? e.message : String(e)}`);
+  }
   if (!routes.length) throw new DomainError("INCOMPLETE", `${rule.carrier} has no route to ${input.market} for this parcel`);
   const out: ShippingQuote[] = [];
   for (const r of routes) {

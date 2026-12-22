@@ -53,7 +53,9 @@ describe("shipping cost", () => {
     const broken: CarrierQuoter = async () => {
       throw new Error("network");
     };
-    expect((await shippingOptions(platform, { market: "TH", weightKg: "0.3" }, { rate, carriers: withReferenceRates(broken) }))[0]!.route).toBe(REFERENCE_ROUTE);
+    const wrapped = withReferenceRates(broken);
+    expect((await shippingOptions(platform, { market: "TH", weightKg: "0.3" }, { rate, carriers: wrapped }))[0]!.route).toBe(REFERENCE_ROUTE);
+    expect(wrapped.status).toMatchObject({ live: true, lastError: "network", lastOkAt: null });
 
     const live: CarrierQuoter = async (req) => [{ route: "PX-STD", currency: "CNY", cost: req.dimsCm ? "50" : "40" }];
     const quoted = await shippingOptions(platform, { market: "US", weightKg: "0.8", dimsCm: { length: 10, width: 10, height: 10 } }, { rate, carriers: withReferenceRates(live) });

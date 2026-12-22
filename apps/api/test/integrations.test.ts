@@ -124,9 +124,13 @@ describe("4PX freight quote", () => {
     expect(u.searchParams.get("sign")).toBe(expected);
   });
 
-  it("returns no routes instead of throwing when 4PX reports an error", async () => {
+  it("reports 4PX's own error message when a quote fails", async () => {
     const { fourPxQuoter } = await import("../src/integrations/fourpx.js");
-    const quote = fourPxQuoter({ appKey: "a", appSecret: "s", fetch: (async () => Response.json({ result: "0", msg: "bad sign" })) as unknown as typeof fetch });
-    expect(await quote({ carrier: "4px", country: "US", weightKg: "1" })).toEqual([]);
+    const quote = fourPxQuoter({
+      appKey: "a",
+      appSecret: "s",
+      fetch: (async () => Response.json({ result: "0", msg: "system error", errors: [{ error_code: "000002", error_msg: "sign invalid" }] })) as unknown as typeof fetch,
+    });
+    await expect(quote({ carrier: "4px", country: "US", weightKg: "1" })).rejects.toThrow("4PX: system error · 000002 · sign invalid");
   });
 });

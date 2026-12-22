@@ -44,9 +44,13 @@ export function fourPxQuoter(cfg: FourPxConfig): CarrierQuoter {
     const sign = fourPxSign(params, body, cfg.appSecret);
     const url = `${base}/router/api/service?${new URLSearchParams({ ...params, sign })}`;
     const res = await http(url, { method: "POST", headers: { "content-type": "application/json" }, body });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { result?: string | number; data?: unknown };
-    if (String(json.result) !== "1") return [];
+    if (!res.ok) throw new Error(`4PX HTTP ${res.status}`);
+    const json = (await res.json()) as { result?: string | number; msg?: string; errors?: { error_code?: string; error_msg?: string }[]; data?: unknown };
+    // 出错时把 4PX 的错误码和说明带出来（不含密钥），/health 里能看到
+    if (String(json.result) !== "1") {
+      const err = json.errors?.[0];
+      throw new Error(`4PX: ${[json.msg, err?.error_code, err?.error_msg].filter(Boolean).join(" · ") || "request failed"}`);
+    }
     const data = (typeof json.data === "string" ? JSON.parse(json.data) : json.data) as { logistics_product_code?: string; lump_sum_fee?: number | string }[] | null;
     return (data ?? [])
       .filter((d) => d.logistics_product_code && Number(d.lump_sum_fee) > 0)

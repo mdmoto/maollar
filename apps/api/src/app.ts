@@ -110,7 +110,11 @@ export function createApp(deps: AppDeps) {
     }
   });
 
-  app.get("/health", (c) => c.json({ status: "ok", version: deps.version, source: SOURCE_URL }));
+  app.get("/health", (c) => {
+    // 平台物流报价的状态：是否接了实时报价、最近一次成功或出错（只在用了参考运价兜底时有）
+    const shipping = (deps.services(c.env).carriers as { status?: unknown } | null)?.status;
+    return c.json({ status: "ok", version: deps.version, source: SOURCE_URL, ...(shipping ? { shipping } : {}) });
+  });
 
   // 每个请求只建一个数据库连接、只认证一次
   app.use("*", async (c, next) => {
