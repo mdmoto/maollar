@@ -287,6 +287,11 @@ select:focus {
   text-decoration: none;
   font-size: var(--t-s);
 }
+.account button.install-link {
+  color: var(--accent);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
 .tools select {
   width: auto;
   min-height: 2.25rem;

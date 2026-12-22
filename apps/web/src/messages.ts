@@ -236,6 +236,7 @@ export const en = {
 
   "footer.source": "MaoMall is open source under AGPL-3.0.",
   "footer.code": "Source code",
+  "nav.install": "Install app",
   "footer.price": "Price = factory price + card processing + fund reserve + operating budget. MaoMall profit: 0.",
 
   "error.NETWORK": "Can't reach MaoMall. Check your connection and try again.",
@@ -485,6 +486,7 @@ export const th: Messages = {
 
   "footer.source": "MaoMall เป็นโอเพนซอร์สภายใต้ AGPL-3.0",
   "footer.code": "ซอร์สโค้ด",
+  "nav.install": "ติดตั้งแอป",
   "footer.price": "ราคา = ราคาโรงงาน + ค่าธรรมเนียมบัตร + เงินสำรองกองทุน + งบดำเนินงาน กำไรของ MaoMall: 0",
 
   "error.NETWORK": "เชื่อมต่อ MaoMall ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่",
@@ -731,6 +733,7 @@ export const ar: Messages = {
 
   "footer.source": "MaoMall مفتوح المصدر بترخيص AGPL-3.0.",
   "footer.code": "الشيفرة المصدرية",
+  "nav.install": "ثبّت التطبيق",
   "footer.price": "السعر = سعر المصنع + رسوم البطاقة + احتياطي الصندوق + ميزانية التشغيل. ربح MaoMall: صفر.",
 
   "error.NETWORK": "تعذّر الاتصال بـ MaoMall. تحقّق من الاتصال وحاول مجددًا.",

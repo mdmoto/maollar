@@ -32,11 +32,36 @@ function SearchBox() {
   );
 }
 
+/** 安卓等浏览器允许安装时给出的事件（Chrome、Edge、三星浏览器有；Safari 没有） */
+type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
+
+function useInstallPrompt() {
+  const [ev, setEv] = useState<InstallPrompt | null>(null);
+  useEffect(() => {
+    // 不拦截浏览器自己的安装提示，只把事件留下来给页面上的"安装"按钮用
+    const keep = (e: Event) => setEv(e as InstallPrompt);
+    const done = () => setEv(null);
+    window.addEventListener("beforeinstallprompt", keep);
+    window.addEventListener("appinstalled", done);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", keep);
+      window.removeEventListener("appinstalled", done);
+    };
+  }, []);
+  if (!ev) return null;
+  return async () => {
+    await ev.prompt();
+    await ev.userChoice.catch(() => null);
+    setEv(null);
+  };
+}
+
 export function Layout() {
   const { t, lang, setLang, market, setMarket } = useI18n();
   const { me } = useSession();
   const { count } = useCart();
   const { pathname } = useLocation();
+  const install = useInstallPrompt();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -78,6 +103,11 @@ export function Layout() {
             </select>
           </nav>
           <div className="account">
+            {install && (
+              <button type="button" className="link install-link" onClick={install}>
+                {t("nav.install")}
+              </button>
+            )}
             <Link to="/assistants" className="ai-link">
               {t("nav.assistants")}
             </Link>

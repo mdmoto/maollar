@@ -21,6 +21,15 @@ import "@maollar/brand/fonts.css";
 import "@maollar/brand/tokens.css";
 import "./styles.css";
 
+// 安装到主屏幕需要（见 pwa.ts）；开发时不注册，免得干扰热更新
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      /* 注册失败只影响安装，不影响使用 */
+    });
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
