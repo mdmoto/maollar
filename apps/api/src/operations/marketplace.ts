@@ -449,6 +449,8 @@ const catalogItem = z.object({
   fromPriceUsd: z.string().nullable(),
   skuCount: z.number().int(),
   image: z.string().nullable(),
+  imageWidth: z.number().int().nullable().describe("Image width in pixels, when known"),
+  imageHeight: z.number().int().nullable().describe("Image height in pixels, when known"),
 });
 
 export const catalogSearch = defineOperation({

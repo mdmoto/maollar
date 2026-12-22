@@ -187,4 +187,21 @@ export const adminPayables = defineOperation({
   },
 });
 
-export const ADMIN_OPERATIONS = [adminOverview, adminSuppliers, adminProducts, adminOrders, adminPayables] as const;
+export const adminSearchMisses = defineOperation({
+  id: "admin.searchMisses",
+  kind: "query",
+  audience: ["admin"],
+  summary: { en: "Searches that found nothing, most frequent first (phrase and language only).", zh: "没有搜到结果的搜索词，按次数排序（只记词和语言）。" },
+  input: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
+  output: z.object({ items: z.array(z.object({ phrase: z.string(), lang: z.string(), count: z.number().int(), firstAt: z.string(), lastAt: z.string() })) }),
+  async handler(input, ctx) {
+    const { rows } = await ctx
+      .db()
+      .query<Record<string, unknown>>("SELECT phrase, lang, count, first_at, last_at FROM search_misses ORDER BY count DESC, last_at DESC LIMIT $1", [input.limit]);
+    return {
+      items: rows.map((r) => ({ phrase: String(r.phrase), lang: String(r.lang), count: Number(r.count), firstAt: iso(r.first_at) ?? "", lastAt: iso(r.last_at) ?? "" })),
+    };
+  },
+});
+
+export const ADMIN_OPERATIONS = [adminOverview, adminSuppliers, adminProducts, adminOrders, adminPayables, adminSearchMisses] as const;

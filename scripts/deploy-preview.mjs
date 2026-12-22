@@ -146,17 +146,37 @@ const apiConfig = {
   // 发验证码：maollar.com 已开通 Cloudflare 邮件路由。Workers 免费版只能发给邮件路由里已验证的收件地址
   //（目前是负责人的邮箱）；给任意邮箱发需要 Workers 付费版（docs/07 A1）
   send_email: [{ name: "EMAIL" }],
+  // 限流（数值与 apps/api/src/ratelimit.ts 的 LIMITS 一致；namespace_id 是本账号内自定的编号）
+  ratelimits: [
+    { name: "RL_AUTH", namespace_id: "1101", simple: { limit: 10, period: 60 } },
+    { name: "RL_SEARCH", namespace_id: "1102", simple: { limit: 120, period: 60 } },
+    { name: "RL_ANON", namespace_id: "1103", simple: { limit: 600, period: 60 } },
+    { name: "RL_USER", namespace_id: "1104", simple: { limit: 1200, period: 60 } },
+  ],
 };
 const apiConfigPath = join(root, "apps/api/wrangler.preview.json");
-writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
-try {
-  wrangler(["deploy", "-c", apiConfigPath]);
-} catch {
-  // 账号暂不支持按主机指定位置时，退回自动选择（smart），部署不中断
-  console.log("targeted placement was not accepted; falling back to smart placement");
-  apiConfig.placement = { mode: "smart" };
+// 账号暂不支持按主机指定位置或限流绑定时，逐步退回（自动选择位置 → 不限流），部署不中断，并在摘要里提示
+const fallbacks = [
+  () => {
+    apiConfig.placement = { mode: "smart" };
+    return "targeted placement was not accepted; using smart placement";
+  },
+  () => {
+    delete apiConfig.ratelimits;
+    return "rate-limit bindings were not accepted; deployed without rate limiting";
+  },
+];
+for (let i = 0; ; i++) {
   writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
-  wrangler(["deploy", "-c", apiConfigPath]);
+  try {
+    wrangler(["deploy", "-c", apiConfigPath]);
+    break;
+  } catch (err) {
+    if (i >= fallbacks.length) throw err;
+    const note = fallbacks[i]();
+    console.log(note);
+    notes.push(`⚠️ ${note}`);
+  }
 }
 
 const dir = mkdtempSync(join(tmpdir(), "maollar-"));

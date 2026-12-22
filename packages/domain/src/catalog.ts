@@ -96,7 +96,9 @@ const SEARCH_TEXT = "maollar_search_title(p.title)";
 const BODY_TEXT = "maollar_search_body(p.title, p.category, p.description)";
 const COLUMNS = `p.id, p.title, p.category, p.media, p.supplier_id, sp.company_name, sp.company_name_en, sp.province, sp.city,
             (SELECT min((s.price->>'priceUsd')::numeric) FROM skus_view s WHERE s.product_id = p.id) AS from_price,
-            (SELECT count(*) FROM skus_view s WHERE s.product_id = p.id) AS sku_count`;
+            (SELECT count(*) FROM skus_view s WHERE s.product_id = p.id) AS sku_count,
+            (SELECT jsonb_build_array(f.width, f.height) FROM files f
+              WHERE f.sha256 = (SELECT m->>'sha256' FROM jsonb_array_elements(p.media) AS m WHERE m->>'role' = 'image' LIMIT 1)) AS image_dims`;
 
 /**
  * 按相关度打分的候选（已排序）。权重：
@@ -160,6 +162,7 @@ async function rankProducts(
 
 function toItem(r: Record<string, unknown>, lang: string, mediaBaseUrl: string) {
   const media = parse(r.media) as { sha256: string; role: string }[];
+  const dims = (r.image_dims ? parse(r.image_dims) : null) as [number | null, number | null] | null;
   const image = media.find((m) => m.role === "image");
   return {
     productId: String(r.id),
@@ -171,6 +174,9 @@ function toItem(r: Record<string, unknown>, lang: string, mediaBaseUrl: string) 
     fromPriceUsd: r.from_price === null ? null : Number(r.from_price).toFixed(2),
     skuCount: Number(r.sku_count),
     image: image ? `${mediaBaseUrl}/${image.sha256}` : null,
+    /** 图片宽高（像素），上传时记录；早期上传的图片没有，为 null */
+    imageWidth: dims?.[0] ?? null,
+    imageHeight: dims?.[1] ?? null,
   };
 }
 export type CatalogItem = ReturnType<typeof toItem>;
@@ -228,6 +234,16 @@ export async function searchProducts(
       next: hasMore ? `~${offset + input.limit}` : null,
     };
     if (approximate) out.approximate = true;
+    // 第一页一件都没搜到：记下这个词（只记词和语言），用来补同义词和选品
+    if (offset === 0 && !items.length) {
+      await db
+        .query(
+          `INSERT INTO search_misses (phrase, lang) VALUES ($1, $2)
+           ON CONFLICT (phrase) DO UPDATE SET count = search_misses.count + 1, last_at = now()`,
+          [pq.phrase, lang],
+        )
+        .catch(() => undefined);
+    }
     // 结果不多时（第一页且没有下一页）补上相关商品：同类目里和前几个结果最像的
     if (offset === 0 && !hasMore && items.length < 12) {
       const seeds = items.slice(0, 3).map((i) => i.productId);

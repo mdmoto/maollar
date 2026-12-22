@@ -277,3 +277,21 @@ export async function authenticateOAuth(db: Db, token: string, now = Date.now())
   if (new Date(m.expiresAt).getTime() <= now) throw new ApiError(401, "MANDATE_EXPIRED", "this authorization expired");
   return { actor: { kind: "agent", id: m.agentId, mandateId: m.mandateId, onBehalfOf: m.principal }, scopes: m.scopes };
 }
+
+/**
+ * 定时清理（B46）：过期一天以上的授权请求、过期 30 天以上的令牌，
+ * 以及注册超过 30 天、从没换到过授权也没有有效令牌的客户端（动态注册不需要凭据，可能被刷出很多）。
+ */
+export async function cleanupOAuth(db: Db) {
+  const requests = await db.query("DELETE FROM oauth_requests WHERE expires_at < now() - interval '1 day' RETURNING id");
+  const tokens = await db.query("DELETE FROM oauth_tokens WHERE expires_at < now() - interval '30 days' RETURNING token_hash");
+  const clients = await db.query(
+    `DELETE FROM oauth_clients c
+      WHERE c.created_at < now() - interval '30 days'
+        AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.client_id = c.client_id)
+        AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_id = c.client_id)
+        AND NOT EXISTS (SELECT 1 FROM mandates_view m WHERE m.oauth_client_id = c.client_id)
+      RETURNING client_id`,
+  );
+  return { requests: requests.rows.length, tokens: tokens.rows.length, clients: clients.rows.length };
+}

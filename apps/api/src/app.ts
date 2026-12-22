@@ -1,3 +1,4 @@
+import { limitsFor, overLimit } from "./ratelimit.js";
 import type { Db } from "@maollar/core";
 import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { bodyLimit } from "hono/body-limit";
@@ -134,6 +135,15 @@ export function createApp(deps: AppDeps) {
       scopes: caller?.scopes ?? null,
       session: caller?.session ?? null,
     });
+    await next();
+  });
+  // 限流（见 ratelimit.ts）：登录后按账号，未登录按 IP；验证码、注册、搜索另有更严的按 IP 限制
+  app.use("*", async (c, next) => {
+    if (c.req.method === "OPTIONS") return next();
+    const actor = c.get("ctx").actor;
+    const checks = limitsFor(new URL(c.req.url).pathname, c.req.header("cf-connecting-ip"), actor ? `${actor.kind}:${actor.id}` : null);
+    const hit = await overLimit(c.env, checks);
+    if (hit) return c.json({ error: { code: "RATE_LIMITED", message: "too many requests; please wait a minute and try again" } }, 429, { "retry-after": "60" });
     await next();
   });
   const ctx = (c: { get(key: "ctx"): Omit<OpContext, "idempotencyKey" | "apiVersion"> }) => c.get("ctx");

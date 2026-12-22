@@ -18,6 +18,7 @@ import { Suppliers } from "./pages/Suppliers";
 import { SessionProvider, useSession } from "./session";
 import "./styles.css";
 import { Reviews } from "./pages/Reviews";
+import { SearchMisses } from "./pages/SearchMisses";
 
 function App() {
   const { adminId, loading } = useSession();
@@ -37,6 +38,7 @@ function App() {
         <Route path="ledger" element={<Ledger />} />
         <Route path="invite" element={<Invite />} />
         <Route path="reviews" element={<Reviews />} />
+        <Route path="search-misses" element={<SearchMisses />} />
         <Route path="*" element={<Overview />} />
       </Route>
     </Routes>

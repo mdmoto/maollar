@@ -1,3 +1,4 @@
+import { imageSize } from "./image-size.js";
 import type { Actor, Db } from "@maollar/core";
 import { ApiError, type OpContext } from "../protocol/registry.js";
 import { ALLOWED_MIME, storageKey, type FileStore } from "./store.js";
@@ -18,6 +19,33 @@ export function checkUpload(mime: string, bytes: number) {
   if (bytes > max) throw new ApiError(413, "FILE_TOO_LARGE", `limit for ${mime} is ${max} bytes`);
 }
 
+/** 读文件开头（最多 512 KB）取图片宽高；出错不影响上传 */
+async function readImageSize(store: FileStore, sha256: string) {
+  try {
+    const f = await store.get(sha256);
+    if (!f) return null;
+    const reader = f.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < 512 * 1024) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value);
+      total += value.length;
+    }
+    await reader.cancel().catch(() => {});
+    const buf = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      buf.set(c, at);
+      at += c.length;
+    }
+    return imageSize(buf);
+  } catch {
+    return null;
+  }
+}
+
 export async function saveFile(db: Db, store: FileStore, actor: Actor, sha256: string, body: ReadableStream | Uint8Array, mime: string, bytes: number) {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new ApiError(400, "INVALID_INPUT", "sha256 must be 64 lowercase hex characters");
   checkUpload(mime, bytes);
@@ -29,7 +57,13 @@ export async function saveFile(db: Db, store: FileStore, actor: Actor, sha256: s
       throw new ApiError(422, "HASH_MISMATCH", "the uploaded content does not match its sha256 or size");
     }
   }
-  await db.query("INSERT INTO files (sha256, mime, bytes) VALUES ($1, $2, $3) ON CONFLICT (sha256) DO NOTHING", [sha256, existing?.mime ?? mime, existing?.bytes ?? bytes]);
+  const finalMime = existing?.mime ?? mime;
+  const size = finalMime.startsWith("image/") ? await readImageSize(store, sha256) : null;
+  await db.query(
+    `INSERT INTO files (sha256, mime, bytes, width, height) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (sha256) DO UPDATE SET width = coalesce(files.width, EXCLUDED.width), height = coalesce(files.height, EXCLUDED.height)`,
+    [sha256, finalMime, existing?.bytes ?? bytes, size?.width ?? null, size?.height ?? null],
+  );
   await db.query("INSERT INTO file_owners (sha256, owner, uploaded_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [
     sha256,
     ownerOf(actor),

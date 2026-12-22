@@ -14,6 +14,7 @@ import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import postgres from "postgres";
 import { createApp } from "../src/app.js";
 import { parseAdmins } from "../src/auth/config.js";
+import { imageSize } from "../src/files/image-size.js";
 import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
@@ -93,5 +94,18 @@ if (!BASE_ONLY) {
   const r = await seedVariants(app, code, look, deadline);
   console.log(`delisted ${r.delisted} old demo products; added ${r.added} colour variants to ${r.enriched} products`);
 }
+// 补记早期上传的图片宽高（2026-12-22 之前上传的没有）：只处理在售商品公开可读的图片
+const missing = (await db.query<{ sha256: string }>("SELECT sha256 FROM files WHERE mime LIKE 'image/%' AND width IS NULL")).rows;
+let measured = 0;
+for (const { sha256 } of missing) {
+  if (Date.now() >= deadline) break;
+  const res = await fetch(`${API_URL}/media/${sha256}`).catch(() => null);
+  if (!res?.ok) continue;
+  const size = imageSize(new Uint8Array(await res.arrayBuffer()));
+  if (!size) continue;
+  await db.query("UPDATE files SET width = $2, height = $3 WHERE sha256 = $1 AND width IS NULL", [sha256, size.width, size.height]);
+  measured++;
+}
+if (missing.length) console.log(`recorded the size of ${measured} of ${missing.length} earlier images`);
 console.log(`the preview catalog now has ${await approved()} products on sale`);
 await sql.end();

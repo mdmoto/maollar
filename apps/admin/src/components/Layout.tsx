@@ -42,6 +42,7 @@ export function Layout() {
             <NavLink to="/payables">应付结算</NavLink>
             <NavLink to="/ledger">公开账本</NavLink>
             <NavLink to="/reviews">安全审核</NavLink>
+            <NavLink to="/search-misses">搜索无结果</NavLink>
             <NavLink to="/invite">邀请商家</NavLink>
           </nav>
           <div className="who">

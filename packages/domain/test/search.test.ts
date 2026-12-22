@@ -93,6 +93,14 @@ describe("catalog search", () => {
     expect(second.next).toBeNull();
   });
 
+  it("records searches that find nothing, without who searched", async () => {
+    await searchProducts(db, { q: "Kayak paddle", limit: 10 }, opts);
+    await searchProducts(db, { q: "kayak  paddle", limit: 10 }, opts);
+    await searchProducts(db, { q: "bottle", limit: 10 }, opts);
+    const { rows } = await db.query<{ phrase: string; count: number }>("SELECT phrase, count FROM search_misses ORDER BY phrase");
+    expect(rows).toEqual([{ phrase: "kayak paddle", count: 2 }]);
+  });
+
   it("treats LIKE wildcards in the query as plain text", async () => {
     // 只有袜子的描述里真有 "%"（70% merino wool）
     expect(ids(await searchProducts(db, { q: "%", limit: 10 }, opts))).toEqual(["p06"]);

@@ -7,13 +7,17 @@ import { SealIcon } from "./Seal";
 
 const PAGE = 24;
 
-/** 先把这一批图片的宽高比读出来再排版，避免图片加载后卡片跳动 */
+/**
+ * 先知道每张图的宽高比再排版，避免图片加载后卡片跳动。接口给了宽高就直接用；
+ * 早期上传、没有记录宽高的图片才在浏览器里预读一次。
+ */
 function measure(items: CatalogItem[]): Promise<Record<string, number>> {
   return Promise.all(
     items.map(
       (i) =>
         new Promise<[string, number]>((resolve) => {
           if (!i.image) return resolve([i.productId, 1]);
+          if (i.imageWidth && i.imageHeight) return resolve([i.productId, i.imageHeight / i.imageWidth]);
           const img = new Image();
           const done = (r: number) => resolve([i.productId, r]);
           const timer = setTimeout(() => done(1), 2500);

@@ -3,6 +3,7 @@ import { domainKernel, repriceAll, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
+import { cleanupOAuth } from "./auth/oauth.js";
 import { r2Store } from "./files/store.js";
 import { airwallexFx } from "./integrations/airwallex.js";
 import { dexscreenerPrice } from "./integrations/dexscreener.js";
@@ -196,6 +197,8 @@ export default {
     ctx.waitUntil(
       repriceAll(db(e), domainKernel, fxFor(e), { kind: "system", id: "daily-reprice" })
         .then((r) => console.log(JSON.stringify({ job: "daily-reprice", ...r })))
+        .then(() => cleanupOAuth(db(e)))
+        .then((r) => console.log(JSON.stringify({ job: "oauth-cleanup", ...r })))
         .finally(() => e[SQL]?.end({ timeout: 5 })),
     );
   },
