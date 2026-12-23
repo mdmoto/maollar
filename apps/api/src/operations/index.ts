@@ -61,6 +61,50 @@ export const rulesGet = defineOperation({
   },
 });
 
+/** 展示用汇率：6 小时内用数据库里的缓存，过期了再问来源；来源出错时用旧的，没有就只给美元 */
+export const fxDisplayRates = defineOperation({
+  id: "fx.displayRates",
+  kind: "query",
+  audience: ["public"],
+  summary: {
+    en: "Exchange rates for showing US-dollar prices in other currencies (display only; orders are charged in US dollars).",
+    zh: "展示用汇率：把美元价格折算成其他货币显示（只用于显示，订单按美元收款）。",
+  },
+  input: z.object({}),
+  output: z.object({
+    base: z.literal("USD"),
+    rates: z.record(z.string(), z.string()).describe("Units of each currency per 1 USD"),
+    source: z.string().nullable(),
+    at: z.string().nullable().describe("When the source published these rates"),
+  }),
+  async handler(_input, ctx) {
+    const db = ctx.db();
+    const row = (
+      await db.query<{ rates: unknown; source: string; rates_at: unknown; fresh: boolean }>(
+        "SELECT rates, source, rates_at, fetched_at > now() - interval '6 hours' AS fresh FROM display_rates WHERE id = 'usd'",
+      )
+    ).rows[0];
+    const shape = (r: { rates: unknown; source: string; rates_at: unknown }) => ({
+      base: "USD" as const,
+      rates: (typeof r.rates === "string" ? JSON.parse(r.rates) : r.rates) as Record<string, string>,
+      source: r.source,
+      at: r.rates_at instanceof Date ? r.rates_at.toISOString() : String(r.rates_at),
+    });
+    if (row?.fresh || !ctx.services.displayRates) return row ? shape(row) : { base: "USD" as const, rates: { USD: "1" }, source: null, at: null };
+    try {
+      const fresh = await ctx.services.displayRates();
+      await db.query(
+        `INSERT INTO display_rates (id, rates, source, rates_at, fetched_at) VALUES ('usd', $1, $2, $3, now())
+         ON CONFLICT (id) DO UPDATE SET rates = EXCLUDED.rates, source = EXCLUDED.source, rates_at = EXCLUDED.rates_at, fetched_at = now()`,
+        [JSON.stringify(fresh.rates), fresh.source, fresh.at],
+      );
+      return { base: "USD" as const, rates: fresh.rates as Record<string, string>, source: fresh.source, at: fresh.at };
+    } catch {
+      return row ? shape(row) : { base: "USD" as const, rates: { USD: "1" }, source: null, at: null };
+    }
+  },
+});
+
 export const pricingQuote = defineOperation({
   id: "pricing.quote",
   kind: "query",
@@ -202,6 +246,7 @@ import { WALLET_OPERATIONS } from "./wallet.js";
 export const OPERATIONS = [
   rulesGet,
   pricingQuote,
+  fxDisplayRates,
   logHead,
   logEntries,
   logInclusionProof,

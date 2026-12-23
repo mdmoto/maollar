@@ -97,6 +97,12 @@ const services: Services = {
     ];
   },
   features: { wallet: false },
+  // 本地开发：固定的展示汇率（不联网），只用来看多币种显示的效果
+  displayRates: async () => ({
+    rates: { USD: "1", THB: "32.1", SAR: "3.75", AED: "3.6725", EUR: "0.95", GBP: "0.79", CNY: "7.24" },
+    source: "exchangerate-api" as const,
+    at: new Date().toISOString(),
+  }),
   // 兑换演示：本地链（内存），签名服务在本进程里每 3 秒运行一次
   exchange: {
     network: "localnet",

@@ -3,7 +3,7 @@ import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 
 export function Summary({ quote, market, loading, children }: { quote: Quote | null; market: Market; loading?: boolean; children?: React.ReactNode }) {
-  const { t, usd } = useI18n();
+  const { t, usd, charged, fx } = useI18n();
   const dash = "—";
   return (
     <div className="summary" aria-busy={loading}>
@@ -21,6 +21,7 @@ export function Summary({ quote, market, loading, children }: { quote: Quote | n
           <dd>{quote ? usd(quote.totals.totalUsd) : dash}</dd>
         </div>
       </dl>
+      {quote && fx && <p className="xs">{t("fx.charged", { amount: charged(quote.totals.totalUsd) })}</p>}
       <p className="xs muted">{t("cart.duties")}</p>
       {children}
     </div>

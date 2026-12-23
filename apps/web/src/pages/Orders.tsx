@@ -8,7 +8,7 @@ import { useSession } from "../session";
 type Item = { orderId: string; status: string; totalUsd: string; placedAt: string };
 
 export function Orders() {
-  const { t, usd, date, explain } = useI18n();
+  const { charged, t, date, explain } = useI18n();
   const { me, loading } = useSession();
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function Orders() {
                   {o.orderId}
                 </span>
                 <span className="num" style={{ fontWeight: 600 }}>
-                  {usd(o.totalUsd)}
+                  {charged(o.totalUsd)}
                 </span>
                 <span className="xs muted">{t("orders.placed", { date: date(o.placedAt) })}</span>
                 <span>

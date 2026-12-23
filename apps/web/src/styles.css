@@ -309,6 +309,21 @@ select:focus {
   color: var(--ink-faint);
   white-space: nowrap;
 }
+/* 手机上三个选择框（收货国家、货币、语言）挤一行：去掉"Ship to"字样、收紧内边距，放不下时可以横向滑动 */
+@media (max-width: 520px) {
+  .tools {
+    gap: 0.15rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tools .ship-label {
+    display: none;
+  }
+  .tools select {
+    padding-inline: 0.3rem;
+    min-width: 0;
+  }
+}
 .cart-link {
   grid-area: cart;
   display: inline-flex;

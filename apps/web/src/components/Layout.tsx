@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { SOURCE_URL, type Market } from "../api";
 import { useCart } from "../cart";
-import { LANGS, useI18n, type Lang } from "../i18n";
+import { LANGS, useI18n, type Lang, CURRENCIES, type Currency } from "../i18n";
 import { en, th, ar } from "../messages";
 import { useInstallPrompt } from "../install";
 import { SearchBox } from "./SearchBox";
@@ -11,8 +11,17 @@ import { useSession } from "../session";
 const LANG_NAMES: Record<Lang, string> = { en: en["lang.name"], th: th["lang.name"], ar: ar["lang.name"] };
 const MARKETS: Market[] = ["US", "TH", "SA"];
 
+/** 货币符号（฿、﷼、€…），选择框里和代码一起显示 */
+function symbol(c: Currency, lang: string) {
+  try {
+    return new Intl.NumberFormat(lang, { style: "currency", currency: c, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function Layout() {
-  const { t, lang, setLang, market, setMarket } = useI18n();
+  const { t, lang, setLang, market, setMarket, currency, setCurrency, fx, date, num } = useI18n();
   const { me } = useSession();
   const { count } = useCart();
   const { pathname } = useLocation();
@@ -43,6 +52,16 @@ export function Layout() {
               {MARKETS.map((m) => (
                 <option key={m} value={m}>
                   {t(`market.${m}`)}
+                </option>
+              ))}
+            </select>
+            <label className="visually-hidden" htmlFor="currency">
+              {t("nav.currency")}
+            </label>
+            <select id="currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c} {symbol(c, lang)}
                 </option>
               ))}
             </select>
@@ -87,6 +106,18 @@ export function Layout() {
       <footer>
         <div className="inner">
           <span>{t("footer.price")}</span>
+          {fx && (
+            <span>
+              {t("fx.note", { currency: fx.currency, rate: num(fx.rate, 4), date: fx.at ? date(fx.at) : "" })}{" "}
+              {fx.source === "exchangerate-api" ? (
+                <a href="https://www.exchangerate-api.com" rel="noopener">
+                  {t("fx.byErApi")}
+                </a>
+              ) : fx.source === "openexchangerates" ? (
+                t("fx.byOer")
+              ) : null}
+            </span>
+          )}
           <span>
             {t("footer.source")} <a href={SOURCE_URL}>{t("footer.code")}</a>
             {" · "}

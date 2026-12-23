@@ -8,6 +8,7 @@ import { r2Store } from "./files/store.js";
 import { airwallexFx } from "./integrations/airwallex.js";
 import { dexscreenerPrice } from "./integrations/dexscreener.js";
 import { cloudflareMailer, type SendEmailBinding } from "./integrations/cloudflare-email.js";
+import { displayRatesFetcher } from "./integrations/display-fx.js";
 import { fourPxQuoter } from "./integrations/fourpx.js";
 import { geminiExtractor } from "./integrations/gemini.js";
 import { stripeClient } from "./integrations/stripe.js";
@@ -24,6 +25,8 @@ type Env = {
   ENVIRONMENT: string;
   /** 只用于预览环境：没有 Airwallex 时的固定人民币兑美元汇率，例如 "0.1381" */
   FX_FIXED_CNY_USD?: string;
+  /** Open Exchange Rates 的 app id（可选，展示用汇率；没有时用免费的 ExchangeRate-API） */
+  OER_APP_ID?: string;
   MEDIA_BASE_URL?: string;
   RP_ID?: string;
   ORIGINS?: string;
@@ -128,6 +131,7 @@ function services(env: unknown): Services {
   return {
     mediaBaseUrl: e.MEDIA_BASE_URL ?? "https://media.maollar.com",
     fx: fxFor(e),
+    displayRates: displayRatesFetcher({ oerAppId: e.OER_APP_ID }),
     mailer: e.EMAIL ? cloudflareMailer(e.EMAIL, { email: e.MAIL_FROM ?? "no-reply@maollar.com", name: "MaoMall 猫楽商城" }) : unconfiguredMailer,
     files: r2Store(e.FILES),
     carriers: carriersFor(e),

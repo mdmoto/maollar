@@ -10,7 +10,7 @@ export function OrderPage() {
   const { orderId = "" } = useParams();
   const [params] = useSearchParams();
   const location = useLocation();
-  const { t, usd, date, num, lang, explain } = useI18n();
+  const { t, charged, date, num, lang, explain } = useI18n();
   const { me, loading } = useSession();
   const [o, setO] = useState<Order | null>(null);
   const [products, setProducts] = useState<Record<string, Product>>({});
@@ -117,10 +117,10 @@ export function OrderPage() {
                           <Link to={`/p/${l.productId}?sku=${l.skuId}`}>{p?.title ?? l.skuId}</Link>
                           <span className="xs muted">
                             {sku && optionLabel(sku) ? `${optionLabel(sku)} · ` : ""}
-                            {num(l.qty)} × {usd(l.unitPriceUsd)}
+                            {num(l.qty)} × {charged(l.unitPriceUsd)}
                           </span>
                         </div>
-                        <span className="num">{usd(l.lineTotalUsd)}</span>
+                        <span className="num">{charged(l.lineTotalUsd)}</span>
                       </div>
                     );
                   })}
@@ -150,22 +150,22 @@ export function OrderPage() {
             <dl>
               <div>
                 <dt>{t("cart.items")}</dt>
-                <dd>{usd(o.totals?.itemsUsd ?? "0")}</dd>
+                <dd>{charged(o.totals?.itemsUsd ?? "0")}</dd>
               </div>
               <div>
                 <dt>{t("cart.shipping", { country: t(`market.${o.market}` as MessageKey) })}</dt>
-                <dd>{usd(o.totals?.shippingUsd ?? "0")}</dd>
+                <dd>{charged(o.totals?.shippingUsd ?? "0")}</dd>
               </div>
               <div className="total">
                 <dt>{t("cart.total")}</dt>
-                <dd>{usd(total)}</dd>
+                <dd>{charged(total)}</dd>
               </div>
             </dl>
             <p className="xs muted">{t("orders.placed", { date: date(o.placedAt) })}</p>
             {o.status === "placed" && (
               <>
                 <button className="wide" onClick={() => void pay()} disabled={busy}>
-                  {t("order.pay", { total: usd(total) })}
+                  {t("order.pay", { total: charged(total) })}
                 </button>
                 <button className="quiet wide" onClick={() => void act(() => command("orders.cancel", { orderId }))} disabled={busy}>
                   {t("order.cancel")}

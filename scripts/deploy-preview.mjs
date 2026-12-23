@@ -9,6 +9,7 @@
  *   PREVIEW_ADMINS         后台管理员，格式 "adam=邮箱"
  * 可选：
  *   FOURPX_APP_KEY、FOURPX_APP_SECRET  4PX 开放平台的密钥，设置后平台物流用实时报价
+ *   OER_APP_ID             Open Exchange Rates 的 app id，买家端展示用汇率；不设置时用免费的 ExchangeRate-API
  *   PREVIEW_WEB_DOMAINS    买家端额外绑定的自有域名，逗号分隔（如 "shop.maollar.com,m.maollar.com"，
  *                          域名须在同一个 Cloudflare 账号里）。第一个是主地址。也可以在 Cloudflare 控制台手动绑，
  *                          但这里要写上同样的域名：部署会把买家端的自有域名设成这里列的这些
@@ -183,7 +184,7 @@ const dir = mkdtempSync(join(tmpdir(), "maollar-"));
 const secretsFile = join(dir, "secrets.json");
 try {
   // 4PX 实时运费（可选）：没设置时预览环境用参考运价估算
-  const optional = Object.fromEntries(["FOURPX_APP_KEY", "FOURPX_APP_SECRET"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+  const optional = Object.fromEntries(["FOURPX_APP_KEY", "FOURPX_APP_SECRET", "OER_APP_ID"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
   writeFileSync(secretsFile, JSON.stringify({ AUTH_PEPPER: PEPPER, ADMINS, ...optional }), { mode: 0o600 });
   wrangler(["secret", "bulk", secretsFile, "-c", apiConfigPath]);
 } finally {

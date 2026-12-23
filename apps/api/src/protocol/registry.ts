@@ -1,3 +1,4 @@
+import type { DisplayRates } from "../integrations/display-fx.js";
 import type { Actor, Db } from "@maollar/core";
 import type { AuthConfig, Mailer } from "../auth/config.js";
 import type { FileStore } from "../files/store.js";
@@ -27,6 +28,8 @@ export type Services = {
   /** 平台素材识别 AI：模型未选定前 extractor 为 null */
   intake: { agentName: string; agentKey: string | null; extractor: ListingExtractor | null };
   fx(currency: string): Promise<{ usdRate: string; source: string; at: string } | null>;
+  /** 买家端展示用汇率（美元折本地货币，只用于显示）；未配置时只显示美元 */
+  displayRates?: (() => Promise<DisplayRates>) | undefined;
   /** Maocoin → MAO 兑换（docs/06 §13）；network 为 null 时兑换未开放。主网需负责人单独确认（AGENTS.md 第 7 条） */
   exchange: ExchangeConfig;
   /** 透明度站的二级市场价格（docs/06 §13.6）；enabled 为 false 时不显示 */

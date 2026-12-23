@@ -17,7 +17,7 @@ function rememberedEmail() {
 }
 
 export function Checkout() {
-  const { t, usd, market, explain } = useI18n();
+  const { t, usd, charged, market, explain } = useI18n();
   const { me, loading } = useSession();
   const { items, clear } = useCart();
   const navigate = useNavigate();
@@ -114,7 +114,7 @@ export function Checkout() {
         <aside>
           <Summary quote={quote} market={market} loading={quoting}>
             <button className="wide" disabled={busy || !quote || quoting}>
-              {busy ? t("checkout.placing") : t("checkout.place", { total: quote ? usd(quote.totals.totalUsd) : "" })}
+              {busy ? t("checkout.placing") : t("checkout.place", { total: quote ? charged(quote.totals.totalUsd) : "" })}
             </button>
             {error && (
               <p className="error" role="alert">
