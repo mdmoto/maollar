@@ -7,7 +7,7 @@ import { allocateCents } from "../format";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 
-const CATEGORIES = ["home.kitchen", "home.textiles", "fashion"] as const;
+const CATEGORIES = ["home.kitchen", "home.decor", "home.textiles", "home.storage", "home.bath", "fashion", "office", "sports", "kids", "pets", "garden"] as const;
 
 export function Home() {
   const { t, lang, usd } = useI18n();

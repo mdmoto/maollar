@@ -8,7 +8,7 @@
  *   API_URL=https://… DATABASE_URL=postgres://… AUTH_PEPPER=… ADMINS="…" pnpm --filter @maollar/api exec tsx scripts/seed-preview.ts
  *
  * 只在预览环境运行。先写基础示例（目录为空时），再用 preview-catalog.ts 给每款商品加颜色规格、
- * 下架以前"一个颜色一件"的示例商品。可以重复运行，做过的会跳过。SEED_MINUTES（默认不限）到时间就停下。
+ * 下架以前"一个颜色一件"的示例商品，再写入 preview-catalog-gen.py 生成的约 280 款示例商品。可以重复运行，做过的会跳过。SEED_MINUTES（默认不限）到时间就停下。
  */
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import postgres from "postgres";
@@ -19,7 +19,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
-import { seedVariants } from "./preview-catalog.js";
+import { generatedCatalog, seedGenerated, seedVariants } from "./preview-catalog.js";
 
 const need = (k: string) => {
   const v = process.env[k];
@@ -87,12 +87,23 @@ const look = {
   async productByTitle(supplierId: string, titleEn: string) {
     return (await db.query<{ id: string }>("SELECT id FROM products_view WHERE supplier_id = $1 AND title->>'en' = $2 ORDER BY id LIMIT 1", [supplierId, titleEn])).rows[0]?.id ?? null;
   },
+  async liveProductsOf(supplierId: string) {
+    return (
+      await db.query<{ id: string; title: string; status: string }>("SELECT id, title->>'en' AS title, status FROM products_view WHERE supplier_id = $1 AND status <> 'delisted' ORDER BY id", [supplierId])
+    ).rows;
+  },
 };
 const minutes = Number(process.env.SEED_MINUTES ?? 0);
 const deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Number.POSITIVE_INFINITY;
 if (!BASE_ONLY) {
   const r = await seedVariants(app, code, look, deadline);
   console.log(`delisted ${r.delisted} old demo products; added ${r.added} colour variants to ${r.enriched} products`);
+  const items = generatedCatalog();
+  if (!items) console.log("preview-catalog/catalog.json not found: run preview-catalog-gen.py first to add the generated products");
+  else if (Date.now() < deadline) {
+    const g = await seedGenerated(app, code, look, items, deadline);
+    console.log(`generated catalog: ${g.created} products written, ${g.skipped} already on sale, ${items.length} in total`);
+  }
 }
 // 补记早期上传的图片宽高（2026-12-22 之前上传的没有）：只处理在售商品公开可读的图片
 const missing = (await db.query<{ sha256: string }>("SELECT sha256 FROM files WHERE mime LIKE 'image/%' AND width IS NULL")).rows;

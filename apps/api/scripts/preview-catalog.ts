@@ -2,9 +2,12 @@
  * 预览环境的示例目录（2026-12-22 改为真实结构，负责人决定"十几款就十几款"）：
  * 每款基础示例商品（dev-seed.ts）下面挂多个颜色规格，图片在 preview-assets（由 preview-assets-gen.py 生成）。
  * 以前"一个颜色一件商品"的 6 家示例工厂的商品，由平台下架（账本只追加，不删除）。
+ * 2026-12-23 起，再加约 280 款不同品类的示例商品（负责人要求至少 200 款，让瀑布流能滑起来）：
+ * 图片和目录由 preview-catalog-gen.py 生成到 preview-catalog/（不进仓库，Seed preview 工作流运行时现生成），
+ * 挂在同样这 6 家示例工厂名下。图是程序画的示意图，商品名带"款式"，都只是演示数据。
  * 全部通过公开接口写入，和真实商家、管理员走同一条路径；可以重复运行，已经做过的步骤会跳过。
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SEED } from "./dev-seed.js";
 
@@ -32,11 +35,14 @@ export type PreviewLookup = {
   supplierOf(email: string): Promise<string | null>;
   approvedProductsOf(supplierId: string): Promise<string[]>;
   productByTitle(supplierId: string, titleEn: string): Promise<string | null>;
+  /** 商家名下没下架的商品（英文标题 → id、状态） */
+  liveProductsOf(supplierId: string): Promise<{ id: string; title: string; status: string }[]>;
 };
 
 type SkuRow = { id: string; attributes: Record<string, string>; facts: { key: string; value: unknown; unit?: string }[]; media_ids: string[] | null };
 
-export async function seedVariants(app: App, lastCode: (email: string) => string | undefined, look: PreviewLookup, deadline = Number.POSITIVE_INFINITY) {
+/** 通过公开接口写数据的小工具：幂等键重试、登录、上传、限时并发 */
+function client(app: App, lastCode: (email: string) => string | undefined, deadline: number) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   /** 写操作：同一个幂等键重试，网络错误、5xx、409、429 时退避重试 */
@@ -78,23 +84,26 @@ export async function seedVariants(app: App, lastCode: (email: string) => string
       throw new Error(`${op}: ${res.status} ${body.error?.code} ${body.error?.message}`);
     }
   }
-  /** 登录；同一邮箱一分钟内只能要一次验证码，被限流时等一会儿再要 */
-  const tokens = new Map<string, string>();
-  async function signIn(email: string) {
-    const had = tokens.get(email);
-    if (had) return had;
-    for (let attempt = 0; ; attempt++) {
-      const res = await app.request("/v1/auth.requestCode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
-      if (res.ok) break;
-      if (res.status === 429 && attempt < 5) {
-        await sleep(65_000);
-        continue;
-      }
-      throw new Error(`auth.requestCode ${email}: ${res.status}`);
+  /** 登录；同一邮箱一分钟内只能要一次验证码，被限流时等一会儿再要。并发的任务共用同一次登录 */
+  const tokens = new Map<string, Promise<string>>();
+  function signIn(email: string) {
+    let p = tokens.get(email);
+    if (!p) {
+      p = (async () => {
+        for (let attempt = 0; ; attempt++) {
+          const res = await app.request("/v1/auth.requestCode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
+          if (res.ok) break;
+          if (res.status === 429 && attempt < 5) {
+            await sleep(65_000);
+            continue;
+          }
+          throw new Error(`auth.requestCode ${email}: ${res.status}`);
+        }
+        return (await call<{ token: string }>(null, "auth.verifyCode", { email, code: lastCode(email) })).token;
+      })();
+      tokens.set(email, p);
     }
-    const token = (await call<{ token: string }>(null, "auth.verifyCode", { email, code: lastCode(email) })).token;
-    tokens.set(email, token);
-    return token;
+    return p;
   }
   async function upload(token: string, path: string, mime: string) {
     const bytes = readFileSync(dir(path));
@@ -119,6 +128,11 @@ export async function seedVariants(app: App, lastCode: (email: string) => string
     );
   }
 
+  return { call, get, signIn, upload, pool };
+}
+
+export async function seedVariants(app: App, lastCode: (email: string) => string | undefined, look: PreviewLookup, deadline = Number.POSITIVE_INFINITY) {
+  const { call, get, signIn, upload, pool } = client(app, lastCode, deadline);
   const admin = await signIn("admin@maollar.dev");
 
   // 1. 以前"一个颜色一件"的示例工厂商品：平台下架
@@ -185,4 +199,79 @@ export async function seedVariants(app: App, lastCode: (email: string) => string
     }
   }
   return { delisted, enriched, added };
+}
+
+type Generated = {
+  key: string;
+  factory: number;
+  category: string;
+  title: L;
+  description: L;
+  material: L;
+  dimsCm: { width: number; height: number; depth: number };
+  weightKg: string;
+  moq: number;
+  days: number;
+  skus: { color: L; file: string; cny: string }[];
+};
+
+/** 生成的示例目录（preview-catalog/catalog.json）；没生成过时返回 null */
+export function generatedCatalog(): Generated[] | null {
+  const f = dir("preview-catalog/catalog.json");
+  return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Generated[]) : null;
+}
+
+/** 写入生成的示例商品：起草 → 每个颜色一个规格（图片、事实、出厂价）→ 盖章 → 平台审核。中途停下的下次接着做 */
+export async function seedGenerated(app: App, lastCode: (email: string) => string | undefined, look: PreviewLookup, items: Generated[], deadline = Number.POSITIVE_INFINITY) {
+  const { call, get, signIn, upload, pool } = client(app, lastCode, deadline);
+  const admin = await signIn("admin@maollar.dev");
+  const live = new Map<number, Map<string, { id: string; status: string }>>();
+  const supplierIds = new Map<number, string>();
+  for (const [i, f] of SUPPLIERS.entries()) {
+    const id = await look.supplierOf(f.email);
+    if (!id) continue;
+    supplierIds.set(i + 1, id);
+    live.set(i + 1, new Map((await look.liveProductsOf(id)).map((p) => [p.title, p])));
+  }
+  let created = 0;
+  let skipped = 0;
+  await pool(items, 6, async (g) => {
+    const supplierId = supplierIds.get(g.factory);
+    if (!supplierId) return;
+    const existing = live.get(g.factory)!.get(g.title.en!);
+    if (existing?.status === "approved") {
+      skipped++;
+      return;
+    }
+    const t = await signIn(SUPPLIERS[g.factory - 1]!.email);
+    let productId = existing?.id;
+    if (!productId) productId = (await call<{ productId: string }>(t, "product.draft", { supplierId, title: g.title, category: g.category, description: g.description })).productId;
+    let status = existing?.status ?? "draft";
+    if (status === "draft" || status === "rejected") {
+      const have = new Set((await get<{ skus: SkuRow[] }>(t, "product.get", { productId })).skus.map((k) => k.attributes.color));
+      for (const k of g.skus) {
+        if (have.has(k.color.en)) continue;
+        const { mediaId } = await call<{ mediaId: string }>(t, "product.addMedia", { productId, role: "image", sha256: await upload(t, `preview-catalog/${k.file}`, "image/jpeg") });
+        const facts = [
+          { key: "schema:material", value: g.material },
+          { key: "schema:color", value: k.color },
+          { key: "schema:width", value: String(g.dimsCm.width), unit: "CMT" },
+          { key: "schema:height", value: String(g.dimsCm.height), unit: "CMT" },
+          { key: "schema:depth", value: String(g.dimsCm.depth), unit: "CMT" },
+          { key: "x:packageWeight", value: g.weightKg, unit: "KGM" },
+          { key: "schema:countryOfOrigin", value: "CN" },
+        ];
+        const { skuId } = await call<{ skuId: string }>(t, "product.declareSku", { productId, attributes: { color: k.color.en }, facts, mediaIds: [mediaId] });
+        await call(t, "product.recordCost", { productId, skuId, currency: "CNY", amount: k.cny, moq: g.moq, leadTimeDays: g.days });
+      }
+      const pp = await get<{ contentHash: string; missing: string[] }>(t, "product.attestationPreview", { productId });
+      if (pp.missing.length) throw new Error(`${g.key} missing ${pp.missing.join(",")}`);
+      await call(t, "product.attest", { productId, contentHash: pp.contentHash });
+      status = "attested";
+    }
+    if (status === "attested") await call(admin, "product.review", { productId, decision: "approve" });
+    created++;
+    if (created % 20 === 0) console.log(`  added ${created} generated products`);
+  });
+  return { created, skipped };
 }

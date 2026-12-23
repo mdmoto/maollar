@@ -22,3 +22,6 @@ coverage/
 
 # 预览部署时生成的 Wrangler 配置（scripts/deploy-preview.mjs）
 wrangler.preview.json
+
+# 预览示例目录的生成图片（apps/api/scripts/preview-catalog-gen.py 生成，Seed preview 运行时现生成）
+apps/api/scripts/preview-catalog/

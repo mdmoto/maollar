@@ -1,4 +1,4 @@
-# 预览环境：给示例商品加颜色规格，并下架以前"一个颜色一件"的示例商品。只能在 Actions 页面手动运行，可以重复运行。
+# 预览环境：给示例商品加颜色规格，下架以前"一个颜色一件"的示例商品，再写入约 280 款程序生成的示例商品。只能在 Actions 页面手动运行，可以重复运行。
 # 和部署分开运行（接口和数据库不在同一地区时每分钟只有 3～4 件，见 docs/07 B67）；
 # 到时间会自动停下，已写的保留，再运行一次接着补。
 name: Seed preview
@@ -30,6 +30,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # 示例商品的图片和目录现生成（不进仓库），约半分钟
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Draw the generated catalog
+        run: |
+          dpkg -s libcairo2 >/dev/null 2>&1 || (sudo apt-get update -q && sudo apt-get install -yq libcairo2)
+          pip install -q cairocffi==1.7.1 pillow==12.0.0
+          python apps/api/scripts/preview-catalog-gen.py
       # cf-placement 显示接口实际在哪个机房运行（如 remote-SIN 表示已就近新加坡数据库）
       - name: Where the API runs
         run: curl -sS -o /dev/null -D - https://maollar-api-preview.mdmoto.workers.dev/health | grep -i '^cf-placement' || echo "no cf-placement header (running at the edge)"
