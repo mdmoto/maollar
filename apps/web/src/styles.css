@@ -293,6 +293,7 @@ select:focus {
   white-space: nowrap;
 }
 .tools select {
+  flex: none;
   width: auto;
   min-height: 2.25rem;
   padding: 0.25rem 0.5rem;
@@ -308,6 +309,12 @@ select:focus {
   font-size: var(--t-xs);
   color: var(--ink-faint);
   white-space: nowrap;
+}
+/* 中等宽度：三个选择框加"Ship to"字样放不下，先去掉字样（选择框自己有无障碍标签） */
+@media (max-width: 1180px) {
+  .tools .ship-label {
+    display: none;
+  }
 }
 /* 手机上三个选择框（收货国家、货币、语言）挤一行：去掉"Ship to"字样、收紧内边距，放不下时可以横向滑动 */
 @media (max-width: 520px) {
@@ -347,13 +354,15 @@ select:focus {
 }
 @media (min-width: 960px) {
   .top-inner {
-    grid-template-columns: auto minmax(12rem, 24rem) 1fr auto auto;
+    grid-template-columns: auto minmax(10rem, 24rem) 1fr auto auto;
     grid-template-areas: "brand search tools account cart";
     gap: 1.25rem;
   }
+  /* 三个选择框占多宽就留多宽，不够时让搜索框变窄，而不是把选择框挤到搜索框下面 */
   .tools {
     justify-content: flex-end;
     margin: 0;
+    min-width: max-content;
   }
 }
 
