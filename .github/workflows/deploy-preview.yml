@@ -44,6 +44,8 @@ jobs:
           FOURPX_APP_SECRET: ${{ secrets.FOURPX_APP_SECRET }}
           # 可选：Open Exchange Rates（买家端展示用汇率）。没设置时用免费的 ExchangeRate-API
           OER_APP_ID: ${{ secrets.OER_APP_ID }}
+          # 可选：Google 登录的 OAuth 客户端 ID（公开值，放 Variables）。没设置时买家端不显示 Google 按钮
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           # 买家端临时绑定的自有域名（负责人 2026-12-22 决定：shop 是网页端、m 是手机端，演示期间都指向预览买家端，
           # 替换原来 0.9 的站点）。第一个是主地址
           PREVIEW_WEB_DOMAINS: shop.maollar.com,m.maollar.com

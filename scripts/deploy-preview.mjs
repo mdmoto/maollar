@@ -10,6 +10,7 @@
  * 可选：
  *   FOURPX_APP_KEY、FOURPX_APP_SECRET  4PX 开放平台的密钥，设置后平台物流用实时报价
  *   OER_APP_ID             Open Exchange Rates 的 app id，买家端展示用汇率；不设置时用免费的 ExchangeRate-API
+ *   GOOGLE_CLIENT_ID       Google 登录的 OAuth 客户端 ID（公开值，放 GitHub 的 Variables 即可）；不设置时买家端不显示 Google 按钮
  *   PREVIEW_WEB_DOMAINS    买家端额外绑定的自有域名，逗号分隔（如 "shop.maollar.com,m.maollar.com"，
  *                          域名须在同一个 Cloudflare 账号里）。第一个是主地址。也可以在 Cloudflare 控制台手动绑，
  *                          但这里要写上同样的域名：部署会把买家端的自有域名设成这里列的这些
@@ -141,6 +142,8 @@ const apiConfig = {
     AIRWALLEX_ENV: "sandbox",
     // 预览没有 Airwallex：用固定的演示汇率算售价（只在 ENVIRONMENT = preview 时生效）
     FX_FIXED_CNY_USD: "0.1381",
+    // Google 登录：接口只接受这个客户端签发的 ID Token（A16）
+    ...(process.env.GOOGLE_CLIENT_ID ? { GOOGLE_CLIENT_IDS: process.env.GOOGLE_CLIENT_ID } : {}),
   },
   hyperdrive: [{ binding: "DB", id: hyperdriveId }],
   r2_buckets: [{ binding: "FILES", bucket_name: BUCKET }],
@@ -193,7 +196,7 @@ try {
 
 // 6. 前端：构建时写入接口地址，部署为只含静态文件的 Worker（单页应用回退到 index.html）
 const FRONTENDS = [
-  ["web", "@maollar/web", { VITE_MOBILE_URL: MOBILE_URL }],
+  ["web", "@maollar/web", { VITE_MOBILE_URL: MOBILE_URL, ...(process.env.GOOGLE_CLIENT_ID ? { VITE_GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID } : {}) }],
   ["supplier", "@maollar/supplier", {}],
   ["admin", "@maollar/admin", {}],
   ["transparency", "@maollar/transparency", {}],
