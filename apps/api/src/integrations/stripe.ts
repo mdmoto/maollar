@@ -82,20 +82,30 @@ export function stripeClient(cfg: StripeConfig) {
     async capturedAmounts(paymentIntentId: string) {
       const pi = await call<{
         id: string;
+        currency?: string;
+        amount_received?: number;
         metadata?: { orderId?: string; kind?: string; buyerRef?: string };
         latest_charge?: { id: string; balance_transaction?: { amount: number; fee: number; currency: string; exchange_rate: number | null } };
       }>("GET", `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`);
       const bt = pi.latest_charge?.balance_transaction;
       if (!bt) throw new Error("payment has no balance transaction yet");
-      if (bt.currency !== "usd") throw new Error(`settlement currency ${bt.currency} is not supported`);
+      let amountCents = bt.amount;
+      let feeCents = bt.fee;
+      // 结算币种不是美元（香港账号默认结算港币）：实收按买家付的美元金额；手续费按这笔交易本身的换算比例折回美元
+      if (bt.currency !== "usd") {
+        if (pi.currency !== "usd" || !pi.amount_received || !bt.amount) throw new Error(`cannot convert settlement currency ${bt.currency} back to USD`);
+        amountCents = pi.amount_received;
+        feeCents = Math.round((bt.fee * pi.amount_received) / bt.amount);
+      }
       return {
         orderId: pi.metadata?.orderId ?? null,
         kind: (pi.metadata?.kind ?? "order") as "order" | "topup",
         buyerRef: pi.metadata?.buyerRef ?? null,
         chargeId: pi.latest_charge!.id,
-        amountUsd: fromCents(bt.amount),
-        feeUsd: fromCents(bt.fee),
+        amountUsd: fromCents(amountCents),
+        feeUsd: fromCents(feeCents),
         exchangeRate: bt.exchange_rate,
+        settlementCurrency: bt.currency,
       };
     },
 

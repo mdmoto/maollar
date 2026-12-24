@@ -44,6 +44,9 @@ jobs:
           FOURPX_APP_SECRET: ${{ secrets.FOURPX_APP_SECRET }}
           # 可选：Open Exchange Rates（买家端展示用汇率）。没设置时用免费的 ExchangeRate-API
           OER_APP_ID: ${{ secrets.OER_APP_ID }}
+          # 可选：Stripe 测试模式（sk_test_…、whsec_…）。没设置时结账显示"暂不能付款"
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           # Google 登录的 OAuth 客户端 ID（负责人 2026-12-24 在 Google Cloud 项目 Maollar 里建的 Web 客户端）。
           # 它是公开值，本来就会出现在网页代码里，所以直接写在这里；仓库 Variables 里设了 GOOGLE_CLIENT_ID 时以那个为准。
           # 客户端密钥用不到，不要放进仓库

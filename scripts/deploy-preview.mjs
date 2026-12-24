@@ -9,6 +9,7 @@
  *   PREVIEW_ADMINS         后台管理员，格式 "adam=邮箱"
  * 可选：
  *   FOURPX_APP_KEY、FOURPX_APP_SECRET  4PX 开放平台的密钥，设置后平台物流用实时报价
+ *   STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET  Stripe 测试模式的密钥（sk_test_…）和 Webhook 签名密钥（whsec_…）；设置后买家端可以付款
  *   OER_APP_ID             Open Exchange Rates 的 app id，买家端展示用汇率；不设置时用免费的 ExchangeRate-API
  *   GOOGLE_CLIENT_ID       Google 登录的 OAuth 客户端 ID（公开值，工作流里写了默认值）；不设置时买家端不显示 Google 按钮
  *   PREVIEW_WEB_DOMAINS    买家端额外绑定的自有域名，逗号分隔（如 "shop.maollar.com,m.maollar.com"，
@@ -142,6 +143,9 @@ const apiConfig = {
     AIRWALLEX_ENV: "sandbox",
     // 预览没有 Airwallex：用固定的演示汇率算售价（只在 ENVIRONMENT = preview 时生效）
     FX_FIXED_CNY_USD: "0.1381",
+    // Stripe 付款完成或取消后回到买家端的订单页
+    CHECKOUT_SUCCESS_URL: `${WEB_URL}/orders/{orderId}?paid=1`,
+    CHECKOUT_CANCEL_URL: `${WEB_URL}/orders/{orderId}`,
     // Google 登录：接口只接受这个客户端签发的 ID Token（A16）
     ...(process.env.GOOGLE_CLIENT_ID ? { GOOGLE_CLIENT_IDS: process.env.GOOGLE_CLIENT_ID } : {}),
   },
@@ -187,7 +191,7 @@ const dir = mkdtempSync(join(tmpdir(), "maollar-"));
 const secretsFile = join(dir, "secrets.json");
 try {
   // 4PX 实时运费（可选）：没设置时预览环境用参考运价估算
-  const optional = Object.fromEntries(["FOURPX_APP_KEY", "FOURPX_APP_SECRET", "OER_APP_ID"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+  const optional = Object.fromEntries(["FOURPX_APP_KEY", "FOURPX_APP_SECRET", "OER_APP_ID", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
   writeFileSync(secretsFile, JSON.stringify({ AUTH_PEPPER: PEPPER, ADMINS, ...optional }), { mode: 0o600 });
   wrangler(["secret", "bulk", secretsFile, "-c", apiConfigPath]);
 } finally {
