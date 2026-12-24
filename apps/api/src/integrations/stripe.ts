@@ -1,4 +1,5 @@
 import { formatAmount, parseAmount } from "@maollar/shared";
+import { ApiError } from "../protocol/registry.js";
 
 /**
  * Stripe：买家付款（Checkout Session）、收款通知验签、读取实收金额与手续费、退款。
@@ -37,7 +38,12 @@ export function stripeClient(cfg: StripeConfig) {
     if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
     const res = await http(`${API}${path}`, { method, headers, ...(method === "POST" && params ? { body: form(params) } : {}) });
     const body = (await res.json()) as T & { error?: { message?: string; code?: string } };
-    if (!res.ok) throw Object.assign(new Error(`stripe ${path}: ${body.error?.message ?? res.status}`), { stripeCode: body.error?.code });
+    if (!res.ok) {
+      // 把 Stripe 的错误码和说明带回去（去掉其中的密钥片段），不然只看到 INTERNAL，没法判断是密钥、账号设置还是参数的问题
+      const message = (body.error?.message ?? `HTTP ${res.status}`).replace(/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9*]+/g, "$1_$2_…");
+      const code = body.error?.code ?? `http_${res.status}`;
+      throw Object.assign(new ApiError(502, "PAYMENT_PROVIDER_ERROR", `Stripe ${path} (${code}): ${message}`), { stripeCode: body.error?.code });
+    }
     return body;
   }
 
