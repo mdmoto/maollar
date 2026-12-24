@@ -123,6 +123,10 @@ export function Layout() {
             {" · "}
             <Link to="/app">{t("footer.app")}</Link>
             {" · "}
+            <Link to="/privacy">{t("footer.privacy")}</Link>
+            {" · "}
+            <Link to="/terms">{t("footer.terms")}</Link>
+            {" · "}
             {me ? <Link to="/orders">{t("nav.orders")}</Link> : <Link to="/signin">{t("nav.signIn")}</Link>}
           </span>
         </div>
