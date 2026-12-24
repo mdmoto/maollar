@@ -10,7 +10,7 @@
  * 可选：
  *   FOURPX_APP_KEY、FOURPX_APP_SECRET  4PX 开放平台的密钥，设置后平台物流用实时报价
  *   OER_APP_ID             Open Exchange Rates 的 app id，买家端展示用汇率；不设置时用免费的 ExchangeRate-API
- *   GOOGLE_CLIENT_ID       Google 登录的 OAuth 客户端 ID（公开值，放 GitHub 的 Variables 即可）；不设置时买家端不显示 Google 按钮
+ *   GOOGLE_CLIENT_ID       Google 登录的 OAuth 客户端 ID（公开值，工作流里写了默认值）；不设置时买家端不显示 Google 按钮
  *   PREVIEW_WEB_DOMAINS    买家端额外绑定的自有域名，逗号分隔（如 "shop.maollar.com,m.maollar.com"，
  *                          域名须在同一个 Cloudflare 账号里）。第一个是主地址。也可以在 Cloudflare 控制台手动绑，
  *                          但这里要写上同样的域名：部署会把买家端的自有域名设成这里列的这些
