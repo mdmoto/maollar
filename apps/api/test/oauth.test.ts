@@ -157,6 +157,9 @@ describe("OAuth for MCP clients", () => {
     const names = (list.body.result.tools as any[]).map((x) => x.name);
     expect(names).toContain("orders.place");
     expect(names).not.toContain("oauth.approve");
+    // 只列这张授权能用的：买家的工具在，商家的、人用来登录的不在
+    expect(names).toEqual(expect.arrayContaining(["catalog.search", "orders.quote", "payments.checkout", "orders.listMine", "auth.me"]));
+    for (const hidden of ["product.draft", "orders.markShipped", "supplier.get", "orders.listForSupplier", "auth.requestCode", "auth.verifyCode"]) expect(names).not.toContain(hidden);
     const me = await mcp("/mcp/buyer", { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "auth.me", arguments: {} } }, t.body.access_token);
     expect(me.body.result.structuredContent).toMatchObject({ kind: "agent", mandateId: approved.body.mandateId, onBehalfOf: expect.stringMatching(/^buyer:/), scopes: ["orders.place"] });
     const mine = await mcp("/mcp/buyer", { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "orders.listMine", arguments: {} } }, t.body.access_token);

@@ -31,6 +31,24 @@ export function mcpTools(ops: readonly Operation[]) {
   });
 }
 
+/**
+ * 工具清单里只列这个调用方真能用的：
+ * - 没登录（/mcp 公开入口）：公开的和允许 AI 调用的（同意页、盖章这类只给人用的不列）
+ * - 带授权的 AI（/mcp/buyer）：公开的查询，加上授权范围覆盖的操作；人用来登录的 auth.* 不列。
+ *   不列出调了也会被拒绝的商家、后台工具，免得 AI 被几十个用不上的工具干扰
+ */
+export function listable(ops: readonly Operation[], ctx: Pick<OpContext, "actor" | "scopes">) {
+  const agent = ctx.actor?.kind === "agent";
+  return ops.filter((o) => {
+    if (!agent) return o.audience.includes("public") || o.audience.includes("agent");
+    if (o.id.startsWith("auth.") && o.id !== "auth.me") return false;
+    if (o.audience.includes("public")) return true;
+    if (!o.audience.includes("agent")) return false;
+    const needed = o.scope === undefined ? [] : typeof o.scope === "string" ? [o.scope] : o.scope;
+    return needed.some((sc) => ctx.scopes?.includes(sc));
+  });
+}
+
 export async function handleMcp(
   body: unknown,
   ops: readonly Operation[],
@@ -57,8 +75,7 @@ export async function handleMcp(
       case "ping":
         return reply({});
       case "tools/list":
-        // 只列 AI 能用的：公开的和允许 AI 调用的（同意页、盖章这类只给人用的不列）
-        return reply({ tools: mcpTools(ops.filter((o) => o.audience.includes("public") || o.audience.includes("agent"))) });
+        return reply({ tools: mcpTools(listable(ops, ctx)) });
       case "tools/call": {
         const name = String(req.params?.name ?? "");
         const op = ops.find((o) => o.id === name);
