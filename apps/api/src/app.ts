@@ -4,7 +4,6 @@ import { authenticate as builtinAuthenticate } from "./auth/index.js";
 import { bodyLimit } from "hono/body-limit";
 import { Hono, type Context } from "hono";
 import { ownerOf, saveFile } from "./files/service.js";
-import { captureOrder, domainKernel, recordTopUp } from "@maollar/domain";
 import {
   authorizationServerMetadata,
   BUYER_MCP_PATH,
@@ -16,6 +15,7 @@ import {
   startAuthorization,
 } from "./auth/oauth.js";
 import { handleMcp } from "./protocol/mcp.js";
+import { applyStripePayment } from "./payments/stripe-payments.js";
 import { openApiDocument } from "./protocol/openapi.js";
 import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
 import { mountRest } from "./protocol/rest.js";
@@ -240,30 +240,9 @@ export function createApp(deps: AppDeps) {
     if (event.type === "checkout.session.completed" && obj.payment_status === "paid") paymentIntentId = String(obj.payment_intent);
     if (event.type === "payment_intent.succeeded") paymentIntentId = String(obj.id);
     if (!paymentIntentId) return c.json({ received: true, ignored: event.type });
-    try {
-      const paid = await stripe.capturedAmounts(paymentIntentId);
-      if (paid.kind === "topup" && paid.buyerRef) {
-        const r = await recordTopUp(x.db(), domainKernel, { buyerRef: paid.buyerRef, provider: "stripe", providerRef: paymentIntentId, amountUsd: paid.amountUsd, providerFeeUsd: paid.feeUsd });
-        return c.json({ received: true, ...r });
-      }
-      if (!paid.orderId) return c.json({ received: true, ignored: "no orderId" });
-      const r = await captureOrder(x.db(), domainKernel, {
-        orderId: paid.orderId,
-        provider: "stripe",
-        providerRef: paymentIntentId,
-        amountUsd: paid.amountUsd,
-        providerFeeUsd: paid.feeUsd,
-        idempotencyKey: `pi:${paymentIntentId}`,
-      });
-      return c.json({ received: true, ...r });
-    } catch (e) {
-      const { status, body } = toErrorBody(e);
-      // 临时错误（服务故障、并发冲突）返回 500 让 Stripe 重试；业务上不可能成功的（如订单不存在、重复付款）不重试，
-      // 记录下来人工处理（docs/07 B19）
-      const retry = status >= 500 || body.error.code === "CONCURRENCY_CONFLICT";
-      console.error(JSON.stringify({ webhook: "stripe", event: event.id, ...body.error }));
-      return c.json(body, retry ? 500 : 200);
-    }
+    const r = await applyStripePayment(x.db(), stripe, paymentIntentId, { id: event.id, type: event.type });
+    if (r.ok) return c.json({ received: true, ...r });
+    return c.json({ error: { code: r.code, message: r.message } }, r.retry ? 500 : 200);
   });
 
   app.get("/v1/openapi.json", (c) => c.json(openApiDocument(deps.operations, new URL(c.req.url).origin, SOURCE_URL)));

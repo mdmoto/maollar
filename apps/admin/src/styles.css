@@ -615,3 +615,14 @@ dl.kv dd {
 .login img {
   width: 56px;
 }
+
+/* 需要马上处理的提醒（如付款没能入账） */
+.panel.warn {
+  border-color: #c2410c;
+  background: #fff7ed;
+  margin-block-end: 1rem;
+}
+.panel.warn .list li {
+  padding-block: 0.35rem;
+  overflow-wrap: anywhere;
+}

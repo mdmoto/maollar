@@ -8,3 +8,4 @@ export * from "./schema/exchange.js";
 export * from "./schema/search.js";
 export * from "./schema/carrier-quotes.js";
 export * from "./schema/display-rates.js";
+export * from "./schema/webhook-failures.js";

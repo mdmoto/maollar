@@ -19,6 +19,7 @@ export function Orders() {
   const status = params.get("status") || undefined;
   const navigate = useNavigate();
   const { data, error } = useLoad(() => query<{ items: Item[] }>("admin.orders", status ? { status } : {}), [status]);
+  const failures = useLoad(() => query<{ items: { paymentRef: string; orderId: string | null; code: string; message: string; attempts: number; lastAt: string }[] }>("payments.failures", {}), []);
   return (
     <>
       <div className="page-head">
@@ -34,6 +35,19 @@ export function Orders() {
           </button>
         ))}
       </div>
+      {failures.data?.items.length ? (
+        <div className="panel warn" role="alert">
+          <h3>付款没能入账（{failures.data.items.length}）</h3>
+          <p className="xs muted">支付渠道说已付款，但没能记进账本。打开订单，用"向 Stripe 核对付款"重新入账，或按原因处理。</p>
+          <ul className="list">
+            {failures.data.items.map((f) => (
+              <li key={f.paymentRef}>
+                {f.orderId ? <a href={`/orders/${f.orderId}`}>{f.orderId}</a> : <code>{f.paymentRef}</code>} · {f.code} · {f.message} · 第 {f.attempts} 次 · {when(f.lastAt)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {error && <p className="error">{error}</p>}
       <div className="table-wrap">
         <table>

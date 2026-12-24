@@ -248,8 +248,43 @@ export function OrderDetail() {
               </p>
             </div>
           )}
+          {o.status === "placed" && <Reconcile orderId={o.orderId} onDone={async () => (await reload(), await refreshCounts())} />}
         </aside>
       </div>
     </>
+  );
+}
+
+/** 买家说付了、订单却还是"待付款"：向 Stripe 查这笔订单的付款，付成功了就记进账本；记不进去时显示原因 */
+function Reconcile({ orderId, onDone }: { orderId: string; onDone: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  async function check() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await command<{ found: boolean; recorded: boolean; paymentRef: string | null; code?: string; message?: string }>("payments.reconcile", { orderId });
+      if (r.recorded) {
+        setResult(`找到付款 ${r.paymentRef}，已入账。`);
+        await onDone();
+      } else if (!r.found) setResult("Stripe 上没有这笔订单已成功的付款，买家可能还没付完。");
+      else setResult(`找到付款 ${r.paymentRef}，但没能入账：${r.code} · ${r.message}`);
+    } catch (e) {
+      setResult(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h3>核对付款</h3>
+      <p className="xs muted" style={{ marginTop: "0.5rem" }}>
+        买家说已经付款、这里还是待付款时，向 Stripe 查一下。付成功了会直接入账，不会重复记账。
+      </p>
+      <button type="button" className="quiet" onClick={() => void check()} disabled={busy} style={{ marginTop: "0.75rem" }}>
+        {busy ? "正在核对…" : "向 Stripe 核对付款"}
+      </button>
+      {result && <p className="small" style={{ marginTop: "0.5rem" }}>{result}</p>}
+    </div>
   );
 }

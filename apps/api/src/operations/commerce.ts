@@ -2,6 +2,7 @@ import type { Actor } from "@maollar/core";
 import { anyShippingRule, domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
 import { noticeAgentOrder } from "../auth/notices.js";
+import { applyStripePayment } from "../payments/stripe-payments.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -341,6 +342,48 @@ export const ordersRefund = defineOperation({
   },
 });
 
+export const paymentsReconcile = defineOperation({
+  id: "payments.reconcile",
+  kind: "command",
+  idempotency: "none",
+  audience: ["admin"],
+  summary: {
+    en: "Check an unpaid order against the payment provider and record the payment if it went through (when a payment notification was lost or failed).",
+    zh: "向支付渠道核对一笔未付款的订单：如果其实已经付款成功（付款通知丢了或处理失败），就把这笔付款记进账本。",
+  },
+  input: z.object({ orderId: id }),
+  output: z.object({ found: z.boolean(), recorded: z.boolean(), paymentRef: z.string().nullable(), code: z.string().optional(), message: z.string().optional() }),
+  async handler(input, ctx) {
+    const stripe = ctx.services.stripe;
+    if (!stripe) throw new ApiError(503, "PAYMENTS_UNAVAILABLE", "payments are not configured");
+    const { order } = await canSee(ctx, input.orderId);
+    if (order.status !== "placed") return { found: true, recorded: false, paymentRef: null, code: "INVALID_STATE", message: `order is ${order.status}` };
+    const pi = await stripe.findOrderPayment(input.orderId);
+    if (!pi) return { found: false, recorded: false, paymentRef: null };
+    const r = await applyStripePayment(ctx.db(), stripe, pi);
+    return r.ok ? { found: true, recorded: true, paymentRef: pi } : { found: true, recorded: false, paymentRef: pi, code: r.code, message: r.message };
+  },
+});
+
+export const paymentsFailures = defineOperation({
+  id: "payments.failures",
+  kind: "query",
+  audience: ["admin"],
+  summary: { en: "Payment notifications that could not be recorded and are not resolved yet.", zh: "没能入账、还没解决的付款通知。" },
+  input: z.object({}),
+  output: z.object({
+    items: z.array(z.object({ paymentRef: z.string(), orderId: z.string().nullable(), code: z.string(), message: z.string(), attempts: z.number().int(), firstAt: z.string(), lastAt: z.string() })),
+  }),
+  async handler(_input, ctx) {
+    const { rows } = await ctx.db().query<{ payment_ref: string; order_id: string | null; code: string; message: string; attempts: number; first_at: string; last_at: string }>(
+      "SELECT payment_ref, order_id, code, message, attempts, first_at, last_at FROM webhook_failures WHERE resolved_at IS NULL ORDER BY last_at DESC LIMIT 100",
+    );
+    return {
+      items: rows.map((r) => ({ paymentRef: r.payment_ref, orderId: r.order_id, code: r.code, message: r.message, attempts: Number(r.attempts), firstAt: new Date(r.first_at).toISOString(), lastAt: new Date(r.last_at).toISOString() })),
+    };
+  },
+});
+
 export const COMMERCE_OPERATIONS = [
   catalogShippingEstimate,
   supplierSetShipping,
@@ -355,4 +398,6 @@ export const COMMERCE_OPERATIONS = [
   ordersConfirmDelivery,
   paymentsCheckout,
   ordersRefund,
+  paymentsReconcile,
+  paymentsFailures,
 ] as const;

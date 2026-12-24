@@ -115,6 +115,16 @@ export function stripeClient(cfg: StripeConfig) {
       };
     },
 
+    /** 找这笔订单在 Stripe 上已成功的付款（后台核对用）：先查付款页（按订单号），再用付款搜索兜底 */
+    async findOrderPayment(orderId: string): Promise<string | null> {
+      const sessions = await call<{ data: { client_reference_id: string | null; payment_status: string; payment_intent: string | null }[] }>("GET", "/checkout/sessions?limit=100");
+      const hit = sessions.data.find((x) => x.client_reference_id === orderId && x.payment_status === "paid" && x.payment_intent);
+      if (hit) return hit.payment_intent;
+      const q = encodeURIComponent(`metadata['orderId']:'${orderId.replace(/'/g, "")}' AND status:'succeeded'`);
+      const found = await call<{ data: { id: string }[] }>("GET", `/payment_intents/search?query=${q}&limit=1`);
+      return found.data[0]?.id ?? null;
+    },
+
     async refund(paymentIntentId: string, amountUsd: string, idempotencyKey: string) {
       const r = await call<{ id: string; status: string }>("POST", "/refunds", { payment_intent: paymentIntentId, amount: toCents(amountUsd) }, idempotencyKey);
       return { refundId: r.id, status: r.status };
