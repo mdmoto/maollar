@@ -23,6 +23,28 @@ export function OrderPage() {
     if (me) void load();
   }, [me, load]);
 
+  // 从 Stripe 付完款回来（?paid=1）时，付款通知可能比买家晚到几秒：先显示"正在确认"，每 2 秒查一次，最多 1 分钟，
+  // 这期间不显示"付款"按钮，免得买家以为没付成功又点一次
+  const returning = Boolean(params.get("paid"));
+  const [confirming, setConfirming] = useState(returning);
+  useEffect(() => {
+    if (!returning || !o) return;
+    if (o.status !== "placed") {
+      setConfirming(false);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > 60_000) {
+        setConfirming(false);
+        clearInterval(timer);
+        return;
+      }
+      void load();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [returning, o?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 订单里只有规格编号，标题和图片从目录取
   useEffect(() => {
     if (!o) return;
@@ -80,6 +102,7 @@ export function OrderPage() {
       </div>
       <div className="stack" style={{ marginBlockEnd: "1.5rem" }}>
         {params.get("paid") && o.status === "paid" && <p className="banner ok">{t("order.paidBanner")}</p>}
+        {confirming && o.status === "placed" && <p className="banner">{t("order.confirmingPayment")}</p>}
         {paymentsOff && o.status === "placed" && <p className="banner">{t("order.paymentsOff")}</p>}
         {o.status === "cancelled" && <p className="banner">{t("order.cancelled")}</p>}
         {error && <p className="error">{error}</p>}
@@ -162,7 +185,7 @@ export function OrderPage() {
               </div>
             </dl>
             <p className="xs muted">{t("orders.placed", { date: date(o.placedAt) })}</p>
-            {o.status === "placed" && (
+            {o.status === "placed" && !confirming && (
               <>
                 <button className="wide" onClick={() => void pay()} disabled={busy}>
                   {t("order.pay", { total: charged(total) })}
