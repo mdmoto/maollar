@@ -14,6 +14,8 @@ export type StripeConfig = {
   successUrl: string;
   cancelUrl: string;
   fetch?: typeof fetch;
+  /** 测试里替换等待，免得真的等 */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 const API = "https://api.stripe.com/v1";
@@ -86,28 +88,38 @@ export function stripeClient(cfg: StripeConfig) {
 
     /** 实收：从 PaymentIntent 的最新扣款读取结算交易（美元金额、手续费） */
     async capturedAmounts(paymentIntentId: string) {
-      const pi = await call<{
+      type Pi = {
         id: string;
         currency?: string;
         amount_received?: number;
         metadata?: { orderId?: string; kind?: string; buyerRef?: string };
-        latest_charge?: { id: string; balance_transaction?: { amount: number; fee: number; currency: string; exchange_rate: number | null } };
-      }>("GET", `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`);
-      const bt = pi.latest_charge?.balance_transaction;
+        latest_charge?: { id: string; balance_transaction?: { amount: number; fee: number; currency: string; exchange_rate: number | null } | null };
+      };
+      const sleep = cfg.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      // "付款完成"通知到的那一刻，结算明细（实收、手续费）可能还没生成：需要换汇结算（香港账号结算港币）时常晚几秒。
+      // 2026-12-24 三笔付款的第一次通知都因此失败、靠 Stripe 重发才入账；这里先等一等再读，最多约 5 秒（Stripe 等回复有时限，不能等太久；还读不到就返回 500 让 Stripe 稍后重发）
+      let pi: Pi | null = null;
+      for (const wait of [0, 1000, 2000, 2500]) {
+        if (wait) await sleep(wait);
+        pi = await call<Pi>("GET", `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`);
+        if (pi.latest_charge?.balance_transaction) break;
+      }
+      const paid = pi!;
+      const bt = paid.latest_charge?.balance_transaction;
       if (!bt) throw new Error("payment has no balance transaction yet");
       let amountCents = bt.amount;
       let feeCents = bt.fee;
       // 结算币种不是美元（香港账号默认结算港币）：实收按买家付的美元金额；手续费按这笔交易本身的换算比例折回美元
       if (bt.currency !== "usd") {
-        if (pi.currency !== "usd" || !pi.amount_received || !bt.amount) throw new Error(`cannot convert settlement currency ${bt.currency} back to USD`);
-        amountCents = pi.amount_received;
-        feeCents = Math.round((bt.fee * pi.amount_received) / bt.amount);
+        if (paid.currency !== "usd" || !paid.amount_received || !bt.amount) throw new Error(`cannot convert settlement currency ${bt.currency} back to USD`);
+        amountCents = paid.amount_received;
+        feeCents = Math.round((bt.fee * paid.amount_received) / bt.amount);
       }
       return {
-        orderId: pi.metadata?.orderId ?? null,
-        kind: (pi.metadata?.kind ?? "order") as "order" | "topup",
-        buyerRef: pi.metadata?.buyerRef ?? null,
-        chargeId: pi.latest_charge!.id,
+        orderId: paid.metadata?.orderId ?? null,
+        kind: (paid.metadata?.kind ?? "order") as "order" | "topup",
+        buyerRef: paid.metadata?.buyerRef ?? null,
+        chargeId: paid.latest_charge!.id,
         amountUsd: fromCents(amountCents),
         feeUsd: fromCents(feeCents),
         exchangeRate: bt.exchange_rate,
