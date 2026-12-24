@@ -118,16 +118,22 @@ for (const { sha256 } of missing) {
   measured++;
 }
 if (missing.length) console.log(`recorded the size of ${measured} of ${missing.length} earlier images`);
-// 预先取一遍每种包裹的运费报价（写进 carrier_quotes 缓存），买家打开商品页时不用等物流商
+// 预先取一遍每种包裹的运费报价（写进 carrier_quotes 缓存），买家打开商品页时不用等物流商。
+// 运费只看重量和尺寸：按这几项去重（颜色不同、包裹相同的规格只取一次）；部署时最多花 3 分钟，其余交给每天的定时任务
 {
-  const { rows } = await db.query<{ id: string; w: string }>(
-    `SELECT DISTINCT ON (s.facts::text) s.id, s.facts::text AS w FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE p.status = 'approved'`,
+  const warmUntil = BASE_ONLY ? Math.min(deadline, Date.now() + 3 * 60_000) : deadline;
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT DISTINCT ON (parcel) id FROM (
+       SELECT s.id, (SELECT jsonb_agg(jsonb_build_array(f->>'key', f->>'value', f->>'unit') ORDER BY f->>'key') FROM jsonb_array_elements(s.facts) f
+                      WHERE f->>'key' IN ('x:packageWeight', 'schema:width', 'schema:height', 'schema:depth')) AS parcel
+         FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE p.status = 'approved'
+     ) x ORDER BY parcel, id`,
   );
   let warmed = 0;
   let next = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
-      while (next < rows.length && Date.now() < deadline) {
+      while (next < rows.length && Date.now() < warmUntil) {
         const sku = rows[next++]!.id;
         const res = await fetch(`${API_URL}/v1/catalog.shippingEstimate?skuId=${sku}`).catch(() => null);
         if (res?.ok) warmed++;
