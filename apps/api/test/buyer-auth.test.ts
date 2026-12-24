@@ -79,6 +79,27 @@ describe("buyer sign-up and sign-in", () => {
     expect((await db.query("SELECT * FROM identities")).rows).toEqual([expect.objectContaining({ provider: "apple", subject: "a-1", account_id: byEmail.accountId })]);
   });
 
+  it("gives an admin e-mail its own buyer account on the buyer site, and keeps the admin sign-in separate", async () => {
+    const admin = "adam@maollar.test"; // helpers.ts 里配置的管理员
+    const { nonce } = (await call("auth.oauthNonce", {})).body;
+    const g = await call("auth.oauthLogin", { provider: "google", nonce, kinds: ["buyer"], idToken: await idToken({ ...google, sub: "g-admin", email: admin, email_verified: true, nonce }) });
+    expect(g.status).toBe(200);
+    expect(g.body.account.kind).toBe("buyer");
+    // 同一个 Google 身份再次在买家端登录：还是这个买家
+    const n2 = (await call("auth.oauthNonce", {})).body.nonce;
+    const again = await call("auth.oauthLogin", { provider: "google", nonce: n2, kinds: ["buyer"], idToken: await idToken({ ...google, sub: "g-admin", email: admin, email_verified: true, nonce: n2 }) });
+    expect(again.body.account.accountId).toBe(g.body.account.accountId);
+    // 后台用验证码登录：只看管理员账号，不会因为多了一个买家账号而要求选择
+    await call("auth.requestCode", { email: admin });
+    const code = /(\d{6})/.exec(outbox.at(-1)!.text)![1]!;
+    const a = await call("auth.verifyCode", { email: admin, code, kinds: ["admin"] });
+    expect(a.body.account.kind).toBe("admin");
+    // 只要管理员账号的入口不会注册买家
+    const n3 = (await call("auth.oauthNonce", {})).body.nonce;
+    const stranger = await call("auth.oauthLogin", { provider: "google", nonce: n3, kinds: ["admin"], idToken: await idToken({ ...google, sub: "g-new", email: "new@gmail.com", email_verified: true, nonce: n3 }) });
+    expect(stranger.status).toBe(401);
+  });
+
   it("rejects replayed nonces, foreign audiences, forged signatures and expired tokens", async () => {
     const fresh = async () => (await call("auth.oauthNonce", {})).body.nonce as string;
     let nonce = await fresh();

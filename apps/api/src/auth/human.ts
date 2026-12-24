@@ -89,6 +89,11 @@ export async function requestCode(db: Db, cfg: AuthConfig, mailer: Mailer, email
   return { sent: true };
 }
 
+/** 只留下这个入口要的账号种类（买家端只要买家，商家端只要商家，后台只要管理员）；没指定时都算 */
+function ofKinds(accounts: AccountChoice[], kinds: readonly string[] | undefined) {
+  return kinds?.length ? accounts.filter((a) => kinds.includes(a.kind)) : accounts;
+}
+
 function choose(accounts: AccountChoice[], accountId: string | undefined) {
   if (accounts.length === 0) throw new ApiError(401, "INVALID_CREDENTIALS", "invalid e-mail or code");
   if (accountId) {
@@ -116,10 +121,11 @@ export async function createSession(db: Db, cfg: AuthConfig, account: AccountCho
 export async function verifyCode(
   db: Db,
   cfg: AuthConfig,
-  input: { email: string; code: string; accountId?: string | undefined; signup?: boolean | undefined },
+  input: { email: string; code: string; accountId?: string | undefined; signup?: boolean | undefined; kinds?: readonly string[] | undefined },
   now = new Date(),
 ) {
   const email = normalizeEmail(input.email);
+  const canSignUp = input.signup === true && (!input.kinds?.length || input.kinds.includes("buyer"));
   // 失败次数必须在事务提交后保留，所以错误在事务外抛出（事务内抛错会把计数一起回滚）
   const result = await db.transaction(async (tx) => {
     const { rows } = await tx.query<{ id: string; code_hash: string; attempts: number }>(
@@ -133,8 +139,9 @@ export async function verifyCode(
       await tx.query("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1", [row.id]);
       return { ok: false as const };
     }
-    const accounts = await accountsFor(tx as Db, cfg, email);
-    if (accounts.length === 0 && input.signup) {
+    // 同一个邮箱可以同时有管理员、商家和买家账号：在买家端登录、而这个邮箱还没有买家账号时，新建一个买家账号
+    const accounts = ofKinds(await accountsFor(tx as Db, cfg, email), input.kinds);
+    if (accounts.length === 0 && canSignUp) {
       await tx.query("UPDATE auth_codes SET consumed_at = $2 WHERE id = $1", [row.id, now.toISOString()]);
       return { ok: true as const, signup: true as const };
     }
@@ -299,7 +306,7 @@ export async function oauthNonce(db: Db, now = new Date()) {
 export async function oauthLogin(
   db: Db,
   cfg: AuthConfig,
-  input: { provider: OidcProvider; idToken: string; nonce: string; accountId?: string | undefined },
+  input: { provider: OidcProvider; idToken: string; nonce: string; accountId?: string | undefined; kinds?: readonly string[] | undefined },
   now = new Date(),
 ) {
   await takeChallenge(db, input.nonce, "oauth", now);
@@ -312,18 +319,19 @@ export async function oauthLogin(
   ]);
   if (rows[0]) {
     const [kind, principalId] = rows[0].account_id.split(/:(.*)/s) as [string, string];
-    return createSession(db, cfg, { accountId: rows[0].account_id, kind, principalId }, who.provider, now);
+    if (!input.kinds?.length || input.kinds.includes(kind)) return createSession(db, cfg, { accountId: rows[0].account_id, kind, principalId }, who.provider, now);
   }
   // 2. 邮箱已验证且已有账号：可以登录这些账号；买家账号顺便绑定此身份
   if (who.email && who.emailVerified) {
-    const accounts = await accountsFor(db, cfg, who.email);
+    const accounts = ofKinds(await accountsFor(db, cfg, who.email), input.kinds);
     if (accounts.length) {
       const account = choose(accounts, input.accountId);
       if (account.kind === "buyer") await buyerCommands(domainKernel).linkIdentity(db, account.principalId, { provider: who.provider, subject: who.subject });
       return createSession(db, cfg, account, who.provider, now);
     }
   }
-  // 3. 新买家
+  // 3. 新买家（只在要买家账号的入口注册）
+  if (input.kinds?.length && !input.kinds.includes("buyer")) throw new ApiError(401, "INVALID_CREDENTIALS", "no account for this sign-in");
   const { buyerRef } = await buyerCommands(domainKernel).register(db, {
     email: who.email && who.emailVerified ? who.email : undefined,
     identity: { provider: who.provider, subject: who.subject },

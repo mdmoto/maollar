@@ -30,7 +30,7 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      const s = await command<{ token: string }>("auth.verifyCode", { email, code });
+      const s = await command<{ token: string }>("auth.verifyCode", { email, code, kinds: ["supplier"] });
       await signIn(s.token);
     } catch (err) {
       setError(explain(err));

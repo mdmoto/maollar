@@ -19,7 +19,7 @@ export function Login() {
         await command("auth.requestCode", { email: email.trim() });
         setSent(true);
       } else {
-        const r = await command<{ token: string; account: { kind: string } }>("auth.verifyCode", { email: email.trim(), code });
+        const r = await command<{ token: string; account: { kind: string } }>("auth.verifyCode", { email: email.trim(), code, kinds: ["admin"] });
         await signIn(r.token);
       }
     } catch (err) {

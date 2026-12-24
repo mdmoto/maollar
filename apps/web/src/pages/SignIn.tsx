@@ -90,7 +90,7 @@ export function SignIn() {
   function verify(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
-      const s = await withBuyerAccount((accountId) => command<SessionOut>("auth.verifyCode", { email: email.trim(), code, signup: true, ...(accountId ? { accountId } : {}) }));
+      const s = await withBuyerAccount((accountId) => command<SessionOut>("auth.verifyCode", { email: email.trim(), code, signup: true, kinds: ["buyer"], ...(accountId ? { accountId } : {}) }));
       await finish(s, email.trim());
     });
   }
@@ -108,7 +108,7 @@ export function SignIn() {
           client_id: GOOGLE_CLIENT_ID,
           nonce,
           callback: (r: { credential: string }) =>
-            void run(async () => finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "google", idToken: r.credential, nonce, ...(accountId ? { accountId } : {}) })))),
+            void run(async () => finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "google", idToken: r.credential, nonce, kinds: ["buyer"], ...(accountId ? { accountId } : {}) })))),
         });
         window.google.accounts.id.renderButton(googleBox.current, { theme: "outline", size: "large", width: 360, text: "continue_with", locale: lang });
       } catch {
@@ -126,7 +126,7 @@ export function SignIn() {
       const { nonce } = await command<{ nonce: string }>("auth.oauthNonce");
       window.AppleID!.auth.init({ clientId: APPLE_CLIENT_ID, scope: "email", redirectURI: `${location.origin}/signin`, usePopup: true, nonce });
       const r = await window.AppleID!.auth.signIn();
-      await finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "apple", idToken: r.authorization.id_token, nonce, ...(accountId ? { accountId } : {}) })));
+      await finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "apple", idToken: r.authorization.id_token, nonce, kinds: ["buyer"], ...(accountId ? { accountId } : {}) })));
     });
   }
 
