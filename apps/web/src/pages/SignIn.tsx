@@ -95,7 +95,14 @@ export function SignIn() {
     });
   }
 
-  // Google：官方按钮，凭 ID Token + 一次性 nonce 登录
+  // Google：官方按钮，凭 ID Token + 一次性 nonce 登录。
+  // nonce 5 分钟过期、用一次就作废：每 4 分钟换一个新的，登录失败后也马上换，免得页面开久了或失败一次后按钮再点都报 INVALID_CHALLENGE
+  const [googleRound, setGoogleRound] = useState(0);
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) return;
+    const t = setInterval(() => setGoogleRound((n) => n + 1), 4 * 60_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID || !googleBox.current) return;
     let cancelled = false;
@@ -108,8 +115,15 @@ export function SignIn() {
           client_id: GOOGLE_CLIENT_ID,
           nonce,
           callback: (r: { credential: string }) =>
-            void run(async () => finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "google", idToken: r.credential, nonce, kinds: ["buyer"], ...(accountId ? { accountId } : {}) })))),
+            void run(async () => {
+              try {
+                await finish(await withBuyerAccount((accountId) => command<SessionOut>("auth.oauthLogin", { provider: "google", idToken: r.credential, nonce, kinds: ["buyer"], ...(accountId ? { accountId } : {}) })));
+              } finally {
+                setGoogleRound((n) => n + 1);
+              }
+            }),
         });
+        googleBox.current.replaceChildren();
         window.google.accounts.id.renderButton(googleBox.current, { theme: "outline", size: "large", width: 360, text: "continue_with", locale: lang });
       } catch {
         /* Google 不可用时不显示按钮 */
@@ -118,7 +132,7 @@ export function SignIn() {
     return () => {
       cancelled = true;
     };
-  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lang, googleRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function apple() {
     void run(async () => {
