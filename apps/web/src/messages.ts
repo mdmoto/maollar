@@ -209,6 +209,9 @@ export const en = {
   "order.tracking": "{carrier} tracking {number}",
   "order.waitingShip": "Not shipped yet",
   "order.address": "Delivering to",
+  "order.addressDone": "Delivered to",
+  "order.deliveredNote": "Delivery confirmed. This order's Maocoin reward is now available.",
+  "order.seeMaocoin": "See your Maocoin",
   "order.items": "Items",
   "order.paymentsOff": "Card payments aren't switched on yet. The order is saved; you can pay once they are.",
 
@@ -520,6 +523,9 @@ export const th: Messages = {
   "order.tracking": "{carrier} เลขพัสดุ {number}",
   "order.waitingShip": "ยังไม่จัดส่ง",
   "order.address": "จัดส่งถึง",
+  "order.addressDone": "จัดส่งถึงแล้วที่",
+  "order.deliveredNote": "ยืนยันการรับสินค้าแล้ว รางวัล Maocoin ของคำสั่งซื้อนี้ใช้ได้แล้ว",
+  "order.seeMaocoin": "ดู Maocoin ของคุณ",
   "order.items": "สินค้า",
   "order.paymentsOff": "ยังไม่เปิดชำระด้วยบัตร คำสั่งซื้อถูกบันทึกไว้แล้ว ชำระได้เมื่อระบบเปิด",
 
@@ -828,6 +834,9 @@ export const ar: Messages = {
   "order.tracking": "{carrier} رقم التتبع {number}",
   "order.waitingShip": "لم يُشحن بعد",
   "order.address": "التوصيل إلى",
+  "order.addressDone": "تم التوصيل إلى",
+  "order.deliveredNote": "تم تأكيد الاستلام. أصبحت مكافأة Maocoin لهذا الطلب متاحة الآن.",
+  "order.seeMaocoin": "عرض رصيد Maocoin",
   "order.items": "المنتجات",
   "order.paymentsOff": "الدفع بالبطاقة غير مفعّل بعد. حُفظ طلبك ويمكنك الدفع عند تفعيله.",
 

@@ -153,7 +153,7 @@ export function OrderPage() {
           {a && (
             <section className="group">
               <h2 className="small muted" style={{ fontWeight: 400, marginBlockEnd: "0.5rem" }}>
-                {t("order.address")}
+                {t(o.status === "delivered" ? "order.addressDone" : "order.address")}
               </h2>
               <address className="address" dir="auto">
                 {a.name}
@@ -203,6 +203,11 @@ export function OrderPage() {
                 <p className="xs muted">{t("order.receivedNote")}</p>
                 {o.autoConfirmAt && <p className="xs muted">{t("order.autoConfirm", { date: date(o.autoConfirmAt) })}</p>}
               </>
+            )}
+            {o.status === "delivered" && (
+              <p className="banner ok small" role="status">
+                {t("order.deliveredNote")} <Link to="/account">{t("order.seeMaocoin")}</Link>
+              </p>
             )}
           </div>
         </aside>
