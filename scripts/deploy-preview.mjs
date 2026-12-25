@@ -87,6 +87,11 @@ function passkeyDomain() {
   const parent = WEB_DOMAINS[0].split(".").slice(-2).join(".");
   return WEB_DOMAINS.every((d) => d === parent || d.endsWith(`.${parent}`)) ? parent : WEB_DOMAINS[0];
 }
+// 后台的自有域名（如 admin.maollar.com）：通行密钥只能在它绑定的域名下使用，后台要强制通行密钥（docs/07 B48）就必须在这个域名下
+const ADMIN_DOMAIN = (process.env.PREVIEW_ADMIN_DOMAIN ?? "").trim().toLowerCase();
+const RP_ID = passkeyDomain();
+const ADMIN_PASSKEY =
+  Boolean(ADMIN_DOMAIN) && (ADMIN_DOMAIN === RP_ID || ADMIN_DOMAIN.endsWith(`.${RP_ID}`)) && process.env.ADMIN_PASSKEY_REQUIRED !== "false";
 const notes = [];
 
 // 2. R2 桶（私有）
@@ -143,8 +148,10 @@ const apiConfig = {
   vars: {
     APP_VERSION: "1.0.0-preview",
     ENVIRONMENT: "preview",
-    RP_ID: passkeyDomain(),
-    ORIGINS: [...new Set([...WEB_DOMAINS.map((d) => `https://${d}`), URLS.web, URLS.supplier, URLS.admin, URLS.transparency, URLS.home])].join(","),
+    RP_ID,
+    ORIGINS: [...new Set([...WEB_DOMAINS.map((d) => `https://${d}`), ...(ADMIN_DOMAIN ? [`https://${ADMIN_DOMAIN}`] : []), URLS.web, URLS.supplier, URLS.admin, URLS.transparency, URLS.home])].join(","),
+    // 管理员必须用通行密钥登录：只有后台绑上了通行密钥域名下的网址才打开；绑定失败时下面会改回 false 重新部署接口，避免把管理员锁在外面
+    ADMIN_PASSKEY_REQUIRED: ADMIN_PASSKEY ? "true" : "false",
     CONSENT_URL: `${WEB_URL}/authorize`,
     MEDIA_BASE_URL: `${URLS.api}/media`,
     MAIL_FROM: "no-reply@maollar.com",
@@ -223,7 +230,7 @@ for (const [app, pkg, extra] of FRONTENDS) {
     workers_dev: true,
     assets: { directory: "./dist", not_found_handling: "single-page-application" },
   };
-  const domains = app === "web" ? WEB_DOMAINS : [];
+  const domains = app === "web" ? WEB_DOMAINS : app === "admin" && ADMIN_DOMAIN ? [ADMIN_DOMAIN] : [];
   if (domains.length) config.routes = domains.map((pattern) => ({ pattern, custom_domain: true }));
   writeFileSync(configPath, JSON.stringify(config, null, 2));
   try {
@@ -234,6 +241,13 @@ for (const [app, pkg, extra] of FRONTENDS) {
     delete config.routes;
     writeFileSync(configPath, JSON.stringify(config, null, 2));
     wrangler(["deploy", "-c", configPath]);
+    if (app === "admin" && apiConfig.vars.ADMIN_PASSKEY_REQUIRED === "true") {
+      // 后台没绑上自有域名，通行密钥用不了：关掉强制并重新部署接口（密钥在接口上保留，不用重设）
+      apiConfig.vars.ADMIN_PASSKEY_REQUIRED = "false";
+      writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
+      wrangler(["deploy", "-c", apiConfigPath]);
+      notes.push(`⚠️ 后台没能绑定 ${ADMIN_DOMAIN}，管理员暂不强制通行密钥（docs/07 B48）。`);
+    }
     notes.push(
       `⚠️ ${domains.join("、")} 没能由部署脚本绑定（见上面 wrangler 的报错）。已在 Cloudflare 控制台手动绑过的不受影响；` +
         `还没绑的在 Workers & Pages → ${NAMES.web} → Settings → Domains & Routes → Add → Custom domain 添加` +
@@ -256,7 +270,7 @@ const lines = [
   `- 安装页（iOS 描述文件、安卓安装）：${MOBILE_URL}/app`,
   `- 商城（买家端）：${WEB_DOMAINS.length ? `${WEB_DOMAINS.map((d) => `https://${d}`).join("、")}（也可用 ${URLS.web}）` : URLS.web}`,
   `- 商家端：${URLS.supplier}`,
-  `- 平台后台：${URLS.admin}`,
+  `- 平台后台：${ADMIN_DOMAIN ? `https://${ADMIN_DOMAIN}（` : ""}${URLS.admin}${ADMIN_DOMAIN ? "）" : ""}${apiConfig.vars.ADMIN_PASSKEY_REQUIRED === "true" ? " · 管理员需通行密钥" : ""}`,
   `- 公开账本：${URLS.transparency}`,
   `- 接口：${URLS.api}/health`,
   "",

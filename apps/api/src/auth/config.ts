@@ -17,6 +17,11 @@ export type AuthConfig = {
   oidc: OidcConfig;
   /** 买家端的 OAuth 同意页地址，例如 https://maollar.com/authorize；为空则不开放 OAuth */
   consentUrl?: string;
+  /**
+   * 管理员必须用通行密钥登录（docs/07 B48）。邮箱验证码或 Google 登录只算第一步，之后只能用通行密钥确认或添加第一把通行密钥。
+   * 只有后台网址在通行密钥的域名下（例如 admin.maollar.com）时才能打开，否则管理员会被锁在外面；部署脚本负责判断。
+   */
+  adminPasskeyRequired?: boolean;
 };
 
 /** "adam=adam@example.com,ops=ops@example.com" → { "adam@example.com": "adam", … } */

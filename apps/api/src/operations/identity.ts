@@ -5,6 +5,7 @@ import {
   oauthNonce,
   passkeyLogin,
   passkeyLoginOptions,
+  passkeyCount,
   passkeyRegister,
   passkeyRegistrationOptions,
   requestCode,
@@ -29,6 +30,17 @@ const sessionOut = z.object({
 function session(ctx: OpContext) {
   if (!ctx.session || !ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "sign in first");
   return { ...ctx.session, actor: ctx.actor };
+}
+
+/**
+ * 管理员已经有通行密钥时，再添加新的必须先用通行密钥登录：
+ * 否则拿到管理员邮箱的人可以用验证码登录后加一把自己的通行密钥，绕过第二步验证（docs/07 B48）
+ */
+async function adminMayAddPasskey(ctx: OpContext) {
+  if (ctx.actor?.kind !== "admin" || ctx.session?.method === "passkey" || !ctx.session?.email) return;
+  if ((await passkeyCount(ctx.db(), ctx.session.email)) > 0) {
+    throw new ApiError(403, "PASSKEY_REQUIRED", "sign in with your existing passkey to add another one");
+  }
 }
 
 export const authRequestCode = defineOperation({
@@ -89,7 +101,10 @@ export const authPasskeyRegisterOptions = defineOperation({
   summary: { en: "Options for navigator.credentials.create() to add a passkey.", zh: "注册通行密钥的参数。" },
   input: z.object({}),
   output: z.record(z.string(), z.unknown()),
-  handler: async (_input, ctx) => (await passkeyRegistrationOptions(ctx.db(), ctx.services.auth, session(ctx))) as never,
+  async handler(_input, ctx) {
+    await adminMayAddPasskey(ctx);
+    return (await passkeyRegistrationOptions(ctx.db(), ctx.services.auth, session(ctx))) as never;
+  },
 });
 
 export const authPasskeyRegister = defineOperation({
@@ -110,7 +125,18 @@ export const authPasskeyRegister = defineOperation({
       if (!input.totpCode) throw new ApiError(400, "TOTP_REQUIRED", "confirm with your authenticator code");
       await requireTotp(db, ctx.services.auth, ctx.actor.id, input.totpCode);
     }
+    await adminMayAddPasskey(ctx);
     const r = await passkeyRegister(db, ctx.services.auth, session(ctx), input.response as never);
+    // 管理员加了通行密钥：发邮件提醒（不是本人操作就能马上发现）；发不出去不影响保存
+    if (ctx.actor?.kind === "admin" && ctx.session?.email) {
+      await ctx.services.mailer
+        .send({
+          to: ctx.session.email,
+          subject: "猫楽商城后台：你的管理员账号添加了一把通行密钥",
+          text: `管理员 ${ctx.actor.id} 刚刚添加了一把通行密钥（${new Date().toISOString()}）。\n如果不是你本人操作，请立即更换管理员邮箱的密码，并联系其他管理员停用这个账号。`,
+        })
+        .catch(() => undefined);
+    }
     if (ctx.actor?.kind === "buyer" && ctx.session?.email) {
       await notify(db, ctx.services.auth, ctx.services.mailer, {
         buyerRef: ctx.actor.id,
@@ -174,9 +200,20 @@ export const authMe = defineOperation({
     onBehalfOf: z.string().optional(),
     scopes: z.array(z.string()).nullable(),
     email: z.string().optional().describe("Signed-in person's email (only for a person's own session, never for an AI)"),
+    signedInWith: z.string().optional().describe("How this session was signed in: email_code, google, passkey…"),
+    passkeyRequired: z.boolean().optional().describe("Admins only: the console needs a passkey confirmation and this session has not done it yet"),
+    hasPasskey: z.boolean().optional().describe("Admins only: whether this admin has any passkey yet"),
   }),
   // 人登录时返回自己的邮箱，让页面显示"当前登录的是哪个账号"；AI 调用时不返回
-  handler: async (_input, ctx) => ({ ...ctx.actor!, scopes: ctx.scopes, ...(ctx.session?.email ? { email: ctx.session.email } : {}) }),
+  async handler(_input, ctx) {
+    const base = { ...ctx.actor!, scopes: ctx.scopes, ...(ctx.session?.email ? { email: ctx.session.email } : {}), ...(ctx.session?.method ? { signedInWith: ctx.session.method } : {}) };
+    if (ctx.actor?.kind !== "admin" || !ctx.session?.email) return base;
+    return {
+      ...base,
+      passkeyRequired: Boolean(ctx.services.auth.adminPasskeyRequired) && ctx.session.method !== "passkey",
+      hasPasskey: (await passkeyCount(ctx.db(), ctx.session.email)) > 0,
+    };
+  },
 });
 
 // ---------- 授权凭证 ----------

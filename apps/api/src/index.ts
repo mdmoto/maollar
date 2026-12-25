@@ -60,6 +60,8 @@ type Env = {
   GEMINI_MODEL?: string;
   /** Google / Apple 登录的 Client ID（逗号分隔，公开值） */
   GOOGLE_CLIENT_IDS?: string;
+  /** "true"：管理员必须用通行密钥登录（部署脚本在后台网址属于通行密钥域名时才设）*/
+  ADMIN_PASSKEY_REQUIRED?: string;
   APPLE_CLIENT_IDS?: string;
   /** 平台素材识别 AI 的 Ed25519 公钥（base64url），商家授权时使用 */
   INTAKE_AGENT_PUBLIC_KEY?: string;
@@ -167,6 +169,7 @@ function services(env: unknown): Services {
       oidc: { google: list(e.GOOGLE_CLIENT_IDS), apple: list(e.APPLE_CLIENT_IDS) },
       // 买家端的 OAuth 同意页
       consentUrl: e.CONSENT_URL ?? `${(e.ORIGINS ?? "https://maollar.com").split(",")[0]!.trim()}/authorize`,
+      adminPasskeyRequired: e.ADMIN_PASSKEY_REQUIRED === "true",
     },
   };
 }

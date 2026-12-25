@@ -54,3 +54,6 @@ jobs:
           # 买家端临时绑定的自有域名（负责人 2026-12-22 决定：shop 是网页端、m 是手机端，演示期间都指向预览买家端，
           # 替换原来 0.9 的站点）。第一个是主地址
           PREVIEW_WEB_DOMAINS: shop.maollar.com,m.maollar.com
+          # 后台网址；在它下面管理员必须用通行密钥登录（docs/07 B48）。紧急关闭：仓库变量 ADMIN_PASSKEY_REQUIRED 设为 false 后重新部署
+          PREVIEW_ADMIN_DOMAIN: admin.maollar.com
+          ADMIN_PASSKEY_REQUIRED: ${{ vars.ADMIN_PASSKEY_REQUIRED }}

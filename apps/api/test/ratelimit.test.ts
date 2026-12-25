@@ -39,6 +39,10 @@ const app = createApp({
 describe("rate limits", () => {
   it("picks the right buckets", () => {
     expect(limitsFor("/v1/auth.requestCode", "1.2.3.4", null)).toEqual([["RL_AUTH", "ip:1.2.3.4"], ["RL_ANON", "ip:1.2.3.4"]]);
+    // Google 登录、通行密钥登录同样按登录类严格限流
+    for (const op of ["auth.oauthNonce", "auth.oauthLogin", "auth.passkeyLoginOptions", "auth.passkeyLogin"]) {
+      expect(limitsFor(`/v1/${op}`, "1.2.3.4", null)[0]).toEqual(["RL_AUTH", "ip:1.2.3.4"]);
+    }
     expect(limitsFor("/v1/catalog.suggest", "1.2.3.4", "buyer:b1")).toEqual([["RL_SEARCH", "ip:1.2.3.4"], ["RL_USER", "acct:buyer:b1"]]);
     expect(limitsFor("/media/abc", "1.2.3.4", null)).toEqual([]);
     expect(limitsFor("/v1/catalog.search", undefined, null)).toEqual([]);

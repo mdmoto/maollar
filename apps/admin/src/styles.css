@@ -607,7 +607,8 @@ dl.kv dd {
   place-items: center;
   padding: 1.5rem;
 }
-.login form {
+.login form,
+.login .form {
   width: min(22rem, 100%);
   display: grid;
   gap: 1rem;

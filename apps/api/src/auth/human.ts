@@ -156,13 +156,13 @@ export async function verifyCode(
   return createSession(db, cfg, { accountId: `buyer:${buyerRef}`, kind: "buyer", principalId: buyerRef }, "email_code", now);
 }
 
-export type Session = { actor: Actor; email: string | null; accountId: string; tokenHash: string };
+export type Session = { actor: Actor; email: string | null; accountId: string; tokenHash: string; method?: string | undefined };
 
 export async function resolveSession(db: Db, cfg: AuthConfig, token: string, now = new Date()): Promise<Session> {
   const tokenHash = await sha256Hex(token);
   // 会话和账号邮箱一次查出（每个登录后的请求都要走这里）
-  const { rows } = await db.query<{ account_id: string; expires_at: string; revoked_at: string | null; account_exists: string | null; email: string | null }>(
-    "SELECT s.account_id, s.expires_at, s.revoked_at, a.id AS account_exists, a.email FROM sessions s LEFT JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
+  const { rows } = await db.query<{ account_id: string; method: string; expires_at: string; revoked_at: string | null; account_exists: string | null; email: string | null }>(
+    "SELECT s.account_id, s.method, s.expires_at, s.revoked_at, a.id AS account_exists, a.email FROM sessions s LEFT JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
     [tokenHash],
   );
   const s = rows[0];
@@ -176,7 +176,7 @@ export async function resolveSession(db: Db, cfg: AuthConfig, token: string, now
     if (s.account_exists === null) throw new ApiError(401, "INVALID_SESSION", "account no longer exists");
     email = s.email;
   }
-  return { actor: { kind: kind as Actor["kind"], id: principalId }, email, accountId: s.account_id, tokenHash };
+  return { actor: { kind: kind as Actor["kind"], id: principalId }, email, accountId: s.account_id, tokenHash, method: s.method };
 }
 
 export async function revokeSession(db: Db, tokenHash: string, now = new Date()) {

@@ -58,7 +58,7 @@ export type Caller = {
   /** AI 的授权范围；人为 null */
   scopes: string[] | null;
   /** 人的会话（令牌哈希、邮箱），用于登出、注册通行密钥 */
-  session: { tokenHash: string; email: string | null; accountId: string } | null;
+  session: { tokenHash: string; email: string | null; accountId: string; method?: string | undefined } | null;
 };
 
 export type OpContext = {
@@ -149,11 +149,18 @@ export const errorSchema = z.object({
   error: z.object({ code: z.string(), message: z.string(), detail: z.unknown().optional() }),
 });
 
-/** 当前阶段尚未接入身份认证：非公开操作一律拒绝 */
+/** 管理员还没用通行密钥确认时能调用的操作 */
+const ADMIN_BEFORE_PASSKEY = new Set(["auth.me", "auth.logout", "auth.passkeyRegisterOptions", "auth.passkeyRegister"]);
+
+/** 公开操作任何人可调；其余按调用方类型、AI 的授权范围、管理员的通行密钥确认检查 */
 export function authorize(op: Operation, ctx: OpContext) {
   if (op.audience.includes("public")) return;
   if (!ctx.actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
   if (!op.audience.includes(ctx.actor.kind as Audience)) throw new ApiError(403, "FORBIDDEN", "not allowed for this caller");
+  // 管理员用邮箱验证码或 Google 登录只算第一步：在用通行密钥确认之前，只能确认身份或添加第一把通行密钥（docs/07 B48）
+  if (ctx.actor.kind === "admin" && ctx.services.auth.adminPasskeyRequired && ctx.session?.method !== "passkey" && !ADMIN_BEFORE_PASSKEY.has(op.id)) {
+    throw new ApiError(403, "PASSKEY_REQUIRED", "confirm with your passkey to use the admin console");
+  }
   if (ctx.actor.kind === "agent") {
     const needed = op.scope === undefined ? [] : typeof op.scope === "string" ? [op.scope] : op.scope;
     if (!needed.some((s) => ctx.scopes?.includes(s))) {

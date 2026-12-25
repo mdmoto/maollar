@@ -13,7 +13,7 @@ export async function authenticate(req: Request, db: Db, services: Services): Pr
   }
   if (auth?.startsWith("Bearer ")) {
     const s = await resolveSession(db, services.auth, auth.slice(7).trim());
-    return { actor: s.actor, scopes: null, session: { tokenHash: s.tokenHash, email: s.email, accountId: s.accountId } };
+    return { actor: s.actor, scopes: null, session: { tokenHash: s.tokenHash, email: s.email, accountId: s.accountId, method: s.method } };
   }
   if (req.headers.has("signature-input")) {
     const a = await authenticateAgent(db, req);

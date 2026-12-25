@@ -2,6 +2,7 @@ import type { Db } from "@maollar/core";
 import { signRequest, toBase64url } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { createSession } from "../src/auth/human.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import { testDb, testServices, type Outbox } from "./helpers.js";
 
@@ -284,6 +285,40 @@ describe("passkeys", () => {
     // 同一个挑战不能用两次
     const replay = await call("auth.passkeyLogin", { response: await device.get(loginOptions.challenge) });
     expect(replay.body.error.code).toBe("INVALID_CHALLENGE");
+  });
+
+  it("makes admins confirm with a passkey before using the console, and blocks adding passkeys with only an email code", async () => {
+    const services = testServices(outbox);
+    services.auth.adminPasskeyRequired = true;
+    app = createApp({ version: "test", operations: OPERATIONS, db: () => db, services: () => services });
+    const device = await softAuthenticator("http://localhost:5173", "localhost");
+
+    // 第一步：邮箱验证码登录。后台操作被拒，只能确认身份或添加第一把通行密钥
+    const first = await login("adam@maollar.test", "admin:adam");
+    expect((await call("admin.overview", {}, { token: first, method: "GET" })).body.error.code).toBe("PASSKEY_REQUIRED");
+    expect((await call("auth.me", {}, { token: first, method: "GET" })).body).toMatchObject({ kind: "admin", signedInWith: "email_code", passkeyRequired: true, hasPasskey: false });
+    const regOptions = (await call("auth.passkeyRegisterOptions", {}, { token: first })).body;
+    expect((await call("auth.passkeyRegister", { response: await device.create(regOptions.challenge) }, { token: first })).status).toBe(200);
+    expect(outbox.at(-1)!.subject).toMatch(/通行密钥/);
+
+    // 已经有通行密钥后，光凭邮箱验证码不能再加（拿到邮箱的人加不了自己的）
+    // （同一邮箱一分钟只能要一次验证码，这里直接建一个"验证码登录"的会话）
+    const stolen = (await createSession(db, services.auth, { accountId: "admin:adam", kind: "admin", principalId: "adam" } as never, "email_code")).token;
+    expect((await call("auth.passkeyRegisterOptions", {}, { token: stolen })).body.error.code).toBe("PASSKEY_REQUIRED");
+    expect((await call("admin.overview", {}, { token: stolen, method: "GET" })).body.error.code).toBe("PASSKEY_REQUIRED");
+
+    // 第二步：用通行密钥登录后才能用后台，也能再添加通行密钥
+    const loginOptions = (await call("auth.passkeyLoginOptions", {})).body;
+    const confirmed = await call("auth.passkeyLogin", { response: await device.get(loginOptions.challenge), accountId: "admin:adam" });
+    expect(confirmed.body.account.accountId).toBe("admin:adam");
+    const token = confirmed.body.token as string;
+    expect((await call("admin.overview", {}, { token, method: "GET" })).status).toBe(200);
+    expect((await call("auth.me", {}, { token, method: "GET" })).body).toMatchObject({ signedInWith: "passkey", passkeyRequired: false, hasPasskey: true });
+    expect((await call("auth.passkeyRegisterOptions", {}, { token })).status).toBe(200);
+
+    // 不强制时（例如后台还不在通行密钥域名下）照旧可用，避免把管理员锁在外面
+    services.auth.adminPasskeyRequired = false;
+    expect((await call("admin.overview", {}, { token: stolen, method: "GET" })).status).toBe(200);
   });
 
   it("rejects a passkey response from another origin", async () => {

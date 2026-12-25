@@ -6,7 +6,7 @@ import "@maollar/brand/tokens.css";
 import { Layout } from "./components/Layout";
 import { Invite } from "./pages/Invite";
 import { Ledger } from "./pages/Ledger";
-import { Login } from "./pages/Login";
+import { Login, PasskeyConfirm } from "./pages/Login";
 import { OrderDetail } from "./pages/OrderDetail";
 import { Orders } from "./pages/Orders";
 import { Overview } from "./pages/Overview";
@@ -21,9 +21,10 @@ import { Reviews } from "./pages/Reviews";
 import { SearchMisses } from "./pages/SearchMisses";
 
 function App() {
-  const { adminId, loading } = useSession();
+  const { adminId, loading, passkeyStep } = useSession();
   if (loading) return <p className="login muted">正在打开…</p>;
   if (!adminId) return <Login />;
+  if (passkeyStep) return <PasskeyConfirm />;
   return (
     <Routes>
       <Route element={<Layout />}>
