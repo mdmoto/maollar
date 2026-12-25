@@ -162,7 +162,7 @@ describe("AI agents with mandates (RFC 9421)", () => {
     const me = await (await app.request(`${BASE}/v1/auth.me`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/auth.me` }, keys.privateKey, mandateId) })).json();
     expect(me).toMatchObject({ kind: "agent", mandateId, onBehalfOf: buyer.account.accountId, scopes: ["orders.place"] });
     // AI 拿不到买家的邮箱；买家自己登录时能看到当前是哪个邮箱
-    expect(me.email).toBeUndefined();
+    expect((me as { email?: string }).email).toBeUndefined();
     expect((await call("auth.me", {}, { token: buyer.token, method: "GET" })).body.email).toMatch(/@/);
     const mine = await app.request(`${BASE}/v1/orders.listMine`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/orders.listMine` }, keys.privateKey, mandateId) });
     expect(mine.status).toBe(200);
