@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError, command, query, type Order, type Product } from "../api";
-import { optionLabel } from "../format";
+import { optionLabel, sized } from "../format";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 import { useSession } from "../session";
@@ -153,7 +153,7 @@ export function OrderPage() {
                     const img = (p?.media.find((m) => m.role === "image" && sku?.mediaIds.includes(m.mediaId)) ?? p?.media.find((m) => m.role === "image"))?.url;
                     return (
                       <div className="line" key={l.lineId}>
-                        {img ? <img src={img} alt="" /> : <span />}
+                        {img ? <img src={sized(img, 480)} alt="" /> : <span />}
                         <div className="what">
                           <Link to={`/p/${l.productId}?sku=${l.skuId}`}>{p?.title ?? l.skuId}</Link>
                           <span className="xs muted">

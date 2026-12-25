@@ -120,6 +120,13 @@
       "when": 1798131532419,
       "tag": "0016_webhook_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798185465641,
+      "tag": "0017_media_variants",
+      "breakpoints": true
     }
   ]
 }

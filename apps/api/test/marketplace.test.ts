@@ -29,6 +29,18 @@ const app = createApp({
 let n = 0;
 const fileBytes = (label: string) => new TextEncoder().encode(`fake file content: ${label}`);
 const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+/** 只有文件头的假 PNG：接口从文件头读宽高 */
+function png(width: number, height: number, label: string) {
+  const head = new Uint8Array(24);
+  head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(head.buffer).setUint32(16, width);
+  new DataView(head.buffer).setUint32(20, height);
+  const tail = new TextEncoder().encode(label);
+  const out = new Uint8Array(head.length + tail.length);
+  out.set(head);
+  out.set(tail, head.length);
+  return out;
+}
 
 /** 商家用 PUT 直接上传原始字节 */
 async function put(actor: Actor, label: string, mime: string) {
@@ -141,6 +153,23 @@ describe("AI-native onboarding and listing over REST and MCP", () => {
     expect(img.headers.get("cache-control")).toContain("immutable");
     expect(new TextDecoder().decode(await img.arrayBuffer())).toBe("fake file content: edited");
     expect((await app.request(`/media/${licence}`)).status).toBe(404);
+
+    // 缩小版（docs/07 B10）：没有时 ?w=480 给原图、只缓存一小时；登记后给缩小版、长期缓存
+    const early = await app.request(`/media/${edited}?w=480`);
+    expect(new TextDecoder().decode(await early.arrayBuffer())).toBe("fake file content: edited");
+    expect(early.headers.get("cache-control")).toBe("public, max-age=3600");
+    const small = (await tool(bot, "files.uploadBase64", { mime: "image/png", base64: b64(png(480, 360, "small")) })).sha256;
+    const medium = (await tool(bot, "files.uploadBase64", { mime: "image/png", base64: b64(png(1200, 900, "medium")) })).sha256;
+    const tooWide = (await tool(bot, "files.uploadBase64", { mime: "image/png", base64: b64(png(1300, 975, "wide")) })).sha256;
+    await expect(tool(bot, "files.addVariants", { sha256: edited, variants: [{ width: 1200, sha256: tooWide }] })).rejects.toThrow(/INVALID_INPUT/);
+    expect(await tool(bot, "files.addVariants", { sha256: edited, variants: [{ width: 480, sha256: small }, { width: 1200, sha256: medium }] })).toEqual({ saved: [480, 1200] });
+    const thumb = await app.request(`/media/${edited}?w=480`);
+    expect(new TextDecoder().decode(await thumb.arrayBuffer())).toMatch(/small$/);
+    expect(thumb.headers.get("cache-control")).toContain("immutable");
+    expect(new TextDecoder().decode(await (await app.request(`/media/${edited}?w=1200`)).arrayBuffer())).toMatch(/medium$/);
+    expect(new TextDecoder().decode(await (await app.request(`/media/${edited}`)).arrayBuffer())).toBe("fake file content: edited");
+    // 缩小版只能通过原图地址加 ?w= 取，本身不单独公开
+    expect((await app.request(`/media/${small}`)).status).toBe(404);
     // 商家本人可以下载自己的私有文件，别人不行
     const own = await app.request(`/v1/files/${licence}`, { headers: { "x-test-actor": JSON.stringify(boss) } });
     expect(own.status).toBe(200);

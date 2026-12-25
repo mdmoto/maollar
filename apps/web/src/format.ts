@@ -63,3 +63,12 @@ export function allocateCents(parts: string[], total: string): number[] {
   }
   return out.map((c) => c / 100);
 }
+
+/**
+ * 平台图片取缩小版：瀑布流、购物车用 480，详情页用 1200（docs/07 B10）。
+ * 只对平台自己的 /media/ 地址加参数；商家没上传缩小版时接口会给原图。
+ */
+export function sized(url: string, width: 480 | 1200): string {
+  if (!/\/media\/[0-9a-f]{64}$/.test(url)) return url;
+  return `${url}?w=${width}`;
+}

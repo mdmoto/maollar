@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { query, type CatalogItem } from "../api";
-import { place } from "../format";
+import { place, sized } from "../format";
 import { useI18n } from "../i18n";
 import { SealIcon } from "./Seal";
 
@@ -23,7 +23,7 @@ function measure(items: CatalogItem[]): Promise<Record<string, number>> {
           const timer = setTimeout(() => done(1), 2500);
           img.onload = () => (clearTimeout(timer), done(img.naturalHeight / img.naturalWidth || 1));
           img.onerror = () => (clearTimeout(timer), done(1));
-          img.src = i.image;
+          img.src = sized(i.image, 480);
         }),
     ),
   ).then(Object.fromEntries);
@@ -126,7 +126,7 @@ export function Feed({ q, category, relatedTo, limit }: { q?: string | undefined
             <li key={p.productId}>
               <Link className="tile" to={`/p/${p.productId}`}>
                 <div className="photo" style={{ aspectRatio: `1 / ${ratios[p.productId] ?? 1}` }}>
-                  {p.image && <img src={p.image} alt="" loading="lazy" />}
+                  {p.image && <img src={sized(p.image, 480)} alt="" loading="lazy" />}
                 </div>
                 <div className="tile-body">
                   <span className="title">{p.title}</span>

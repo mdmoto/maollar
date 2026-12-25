@@ -210,14 +210,24 @@ export function createApp(deps: AppDeps) {
     const { rows } = await x
       .db()
       .query("SELECT 1 FROM products_view WHERE status = 'approved' AND media @> jsonb_build_array(jsonb_build_object('sha256', $1::text)) LIMIT 1", [sha]);
-    const f = rows.length ? await x.services.files.get(sha) : null;
+    if (!rows.length) return c.json({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
+    // ?w=480 / ?w=1200：有商家上传的缩小版就给缩小版（docs/07 B10）；没有就给原图，但只缓存一小时，以后补了缩小版能换上
+    const w = Number(c.req.query("w"));
+    let serve = sha;
+    let lasting = true;
+    if (w === 480 || w === 1200) {
+      const v = await x.db().query<{ variant_sha256: string }>("SELECT variant_sha256 FROM media_variants WHERE sha256 = $1 AND width = $2", [sha, w]);
+      if (v.rows[0]) serve = v.rows[0].variant_sha256;
+      else lasting = false;
+    }
+    const f = await x.services.files.get(serve);
     if (!f) return c.json({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
     return new Response(f.body, {
       headers: {
         "content-type": f.mime,
         "content-length": String(f.bytes),
-        "cache-control": "public, max-age=31536000, immutable",
-        etag: `"${sha}"`,
+        "cache-control": lasting ? "public, max-age=31536000, immutable" : "public, max-age=3600",
+        etag: `"${serve}"`,
         "x-content-type-options": "nosniff",
       },
     });

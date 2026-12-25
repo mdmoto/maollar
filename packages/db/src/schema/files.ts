@@ -27,3 +27,18 @@ export const fileOwners = pgTable(
   },
   (t) => [primaryKey({ columns: [t.sha256, t.owner] })],
 );
+
+/**
+ * 图片的缩小版（docs/07 B10）：商家端浏览器上传原图后，顺手生成 480、1200 像素宽的版本一起上传。
+ * 公开图片地址带 ?w=480 时给缩小版（瀑布流用），没有就给原图。缩小版是派生的缓存，不进账本，原图仍是凭据。
+ */
+export const mediaVariants = pgTable(
+  "media_variants",
+  {
+    sha256: text("sha256").notNull(),
+    width: integer("width").notNull(),
+    variantSha256: text("variant_sha256").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.sha256, t.width] })],
+);

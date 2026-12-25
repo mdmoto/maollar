@@ -6,7 +6,7 @@ import { Feed } from "../components/Feed";
 import { Receipt } from "../components/Receipt";
 import { SealIcon } from "../components/Seal";
 import { Stepper } from "../components/Stepper";
-import { factName, factValue, optionLabel, place } from "../format";
+import { factName, factValue, optionLabel, place, sized } from "../format";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 
@@ -107,12 +107,12 @@ export function ProductPage() {
       </Link>
       <div className="product">
         <div className="gallery">
-          <div className="main-photo">{images[photo] && <img src={images[photo]!.url} alt={p.title} />}</div>
+          <div className="main-photo">{images[photo] && <img src={sized(images[photo]!.url, 1200)} alt={p.title} />}</div>
           {images.length > 1 && (
             <div className="strip">
               {images.map((m, i) => (
                 <button key={m.mediaId} type="button" aria-current={i === photo} aria-label={`${i + 1} / ${images.length}`} onClick={() => setPhoto(i)}>
-                  <img src={m.url} alt="" />
+                  <img src={sized(m.url, 480)} alt="" />
                 </button>
               ))}
             </div>
@@ -148,7 +148,7 @@ export function ProductPage() {
                     {(() => {
                       // 有自己图片的规格显示一个小图，颜色多的时候好挑
                       const img = images.find((m) => s.mediaIds.includes(m.mediaId));
-                      return img && skus.length > 2 ? <img className="swatch" src={img.url} alt="" width="28" height="28" /> : null;
+                      return img && skus.length > 2 ? <img className="swatch" src={sized(img.url, 480)} alt="" width="28" height="28" /> : null;
                     })()}
                     {optionLabel(s)}
                     <span className="xs muted num">{usd(s.price!.priceUsd)}</span>

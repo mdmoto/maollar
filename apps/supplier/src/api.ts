@@ -80,12 +80,52 @@ const ACCEPTED: Record<string, string> = {
 export const acceptAttr = Object.keys(ACCEPTED).join(",");
 export const kindOf = (mime: string) => ACCEPTED[mime] ?? null;
 
+const shaOf = async (buf: ArrayBuffer) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 export async function upload(file: File) {
   if (!kindOf(file.type)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", `不支持的文件：${file.name}`);
   const buf = await file.arrayBuffer();
-  const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = await shaOf(buf);
   await send("PUT", `/v1/files/${sha256}`, buf, { "content-type": file.type });
+  // 照片顺手生成缩小版（瀑布流 480、详情 1200 像素宽）；失败不影响上传，买家端会退回用原图（docs/07 B10）
+  if (file.type.startsWith("image/")) await addVariants(file, sha256).catch((e) => console.warn("variants skipped", e));
   return { sha256, mime: file.type, bytes: file.size };
+}
+
+/** 在浏览器里把照片缩小到给定宽度；照片本来就不比这宽时返回 null。按照片里记录的方向摆正，不带拍摄信息（如定位） */
+async function shrink(file: File, width: number): Promise<Blob | null> {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  try {
+    if (bmp.width <= width) return null;
+    const height = Math.round((bmp.height * width) / bmp.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const g = canvas.getContext("2d");
+    if (!g) return null;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(bmp, 0, 0, width, height);
+    const out = (type: string, q: number) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, q));
+    // WebP 体积小且保留透明背景；浏览器不支持时 PNG 原图用 PNG（保留透明），其他用 JPEG
+    const webp = await out("image/webp", 0.82);
+    if (webp && webp.type === "image/webp") return webp;
+    return out(file.type === "image/png" ? "image/png" : "image/jpeg", 0.85);
+  } finally {
+    bmp.close();
+  }
+}
+
+async function addVariants(file: File, sha256: string) {
+  const variants: { width: number; sha256: string }[] = [];
+  for (const width of [480, 1200]) {
+    const blob = await shrink(file, width);
+    if (!blob) continue;
+    const buf = await blob.arrayBuffer();
+    const sha = await shaOf(buf);
+    await send("PUT", `/v1/files/${sha}`, buf, { "content-type": blob.type });
+    variants.push({ width, sha256: sha });
+  }
+  if (variants.length) await command("files.addVariants", { sha256, variants });
 }
 
 /** 把接口错误说成商家看得懂的话 */

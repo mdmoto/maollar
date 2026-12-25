@@ -1,3 +1,4 @@
+import { sized } from "../format";
 import { Link, useNavigate } from "react-router";
 import { REFERENCE_ROUTE } from "../api";
 import { useCart, type CartItem } from "../cart";
@@ -58,7 +59,7 @@ export function Cart() {
                   const moqIssue = problem?.kind === "moq" && problem.skuId === i.skuId;
                   return (
                     <div className="line" key={i.skuId}>
-                      {i.image ? <img src={i.image} alt="" /> : <span />}
+                      {i.image ? <img src={sized(i.image, 480)} alt="" /> : <span />}
                       <div className="what">
                         <Link to={`/p/${i.productId}?sku=${i.skuId}`}>{i.title}</Link>
                         {i.option && <span className="xs muted">{i.option}</span>}
