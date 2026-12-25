@@ -16,8 +16,8 @@ const TABS: [string | undefined, string][] = [
 
 /** 付款提醒的类型 */
 const ALERT: Record<string, string> = {
-  AUTO_REFUNDED: "重复付款，已自动退回",
-  DUPLICATE_PAYMENT: "重复付款，自动退回失败",
+  AUTO_REFUNDED: "付款不入账，已自动退回",
+  DUPLICATE_PAYMENT: "付款不入账，自动退回失败",
   REFUND_MISMATCH: "退款与 Stripe 不符",
   REFUND_RECONCILE_FAILED: "退款对账失败",
 };
@@ -47,7 +47,7 @@ export function Orders() {
         <div className="panel warn" role="alert">
           <h3>付款提醒（{failures.data.items.length}）</h3>
           <p className="xs muted">
-            没能入账的付款：打开订单，用"向 Stripe 核对付款"重新入账。重复付款系统已自动整笔退回，看过点"知道了"。退款和 Stripe 对不上的，每天对账时会自动补退少退的部分；退多了的要到 Stripe 后台核对。
+            没能入账的付款：打开订单，用"向 Stripe 核对付款"重新入账。重复付款、订单取消后才到的付款，系统已自动整笔退回，看过点"知道了"。退款和 Stripe 对不上的，每天对账时会自动补退少退的部分；退多了的要到 Stripe 后台核对。
           </p>
           <ul className="list">
             {failures.data.items.map((f) => (

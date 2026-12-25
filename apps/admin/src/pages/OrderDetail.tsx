@@ -250,7 +250,9 @@ export function OrderDetail() {
               </p>
             </div>
           )}
-          {o.status === "placed" && <Reconcile orderId={o.orderId} onDone={async () => (await reload(), await refreshCounts())} />}
+          {(o.status === "placed" || o.status === "cancelled") && (
+            <Reconcile orderId={o.orderId} cancelled={o.status === "cancelled"} onDone={async () => (await reload(), await refreshCounts())} />
+          )}
         </aside>
       </div>
     </>
@@ -258,7 +260,7 @@ export function OrderDetail() {
 }
 
 /** 买家说付了、订单却还是"待付款"：向 Stripe 查这笔订单的付款，付成功了就记进账本；记不进去时显示原因 */
-function Reconcile({ orderId, onDone }: { orderId: string; onDone: () => Promise<unknown> }) {
+function Reconcile({ orderId, cancelled, onDone }: { orderId: string; cancelled: boolean; onDone: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   async function check() {
@@ -269,7 +271,11 @@ function Reconcile({ orderId, onDone }: { orderId: string; onDone: () => Promise
       if (r.recorded) {
         setResult(`找到付款 ${r.paymentRef}，已入账。`);
         await onDone();
-      } else if (!r.found) setResult("Stripe 上没有这笔订单已成功的付款，买家可能还没付完。");
+      } else if (!r.found) setResult(cancelled ? "Stripe 上没有这笔订单的付款，不用处理。" : "Stripe 上没有这笔订单已成功的付款，买家可能还没付完。");
+      else if (r.code === "AUTO_REFUNDED") {
+        setResult(`找到付款 ${r.paymentRef}。订单已取消，这笔付款不入账，已整笔退回买家。`);
+        await onDone();
+      }
       else setResult(`找到付款 ${r.paymentRef}，但没能入账：${r.code} · ${r.message}`);
     } catch (e) {
       setResult(explain(e));
@@ -281,7 +287,9 @@ function Reconcile({ orderId, onDone }: { orderId: string; onDone: () => Promise
     <div className="panel">
       <h3>核对付款</h3>
       <p className="xs muted" style={{ marginTop: "0.5rem" }}>
-        买家说已经付款、这里还是待付款时，向 Stripe 查一下。付成功了会直接入账，不会重复记账。
+        {cancelled
+          ? "订单已取消。如果买家说取消后还是付了款，向 Stripe 查一下：找到付款会整笔退回，不入账。"
+          : "买家说已经付款、这里还是待付款时，向 Stripe 查一下。付成功了会直接入账，不会重复记账。"}
       </p>
       <button type="button" className="quiet" onClick={() => void check()} disabled={busy} style={{ marginTop: "0.75rem" }}>
         {busy ? "正在核对…" : "向 Stripe 核对付款"}

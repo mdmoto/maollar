@@ -480,7 +480,8 @@ export async function captureOrder(
   input: { orderId: string; provider: string; providerRef?: string | undefined; amountUsd: string; providerFeeUsd: string; idempotencyKey: string },
 ) {
   const s = await getOrder(db, input.orderId);
-  if (s.status !== "placed" && s.status !== "cancelled") {
+  // 只有待付款的订单能收款。已取消的订单收到付款不入账（否则订单会变回"已付款"、商家可能发货），由接口层整笔退回（docs/07 B19）
+  if (s.status !== "placed") {
     // 重复通知：交给内核的幂等检查返回原结果
     const { rows } = await db.query<{ seq: number }>("SELECT seq FROM events WHERE idempotency_scope = $1 AND idempotency_key = $2", [input.provider, input.idempotencyKey]);
     if (rows[0]) return { duplicate: true, seq: Number(rows[0].seq) };
@@ -510,7 +511,7 @@ export async function captureOrder(
     actor: { kind: "provider", id: input.provider },
     idempotency: { scope: input.provider, key: input.idempotencyKey },
   });
-  return { duplicate: r.duplicate, seq: r.event.seq, cancelledBeforePayment: s.status === "cancelled" };
+  return { duplicate: r.duplicate, seq: r.event.seq };
 }
 
 /** 管理员判定责任后退款记账；返回应退给买家的金额，由接口层调用支付渠道实际退款 */

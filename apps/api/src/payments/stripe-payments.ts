@@ -44,24 +44,26 @@ export async function applyStripePayment(
     return { ...(r as object), ok: true, orderId: paid.orderId, kind: "order" };
   } catch (e) {
     const { status, body } = toErrorBody(e);
-    // 订单已经用另一笔付款付过（重复付款）：这笔钱不入账，整笔退回买家，并提醒管理员（docs/07 B19）
+    // 订单已经用另一笔付款付过（重复付款），或已经取消：这笔钱不入账，整笔退回买家，并提醒管理员（docs/07 B19）
     if (body.error.code === "INVALID_STATE" && orderId) {
+      const why = /cancelled/.test(body.error.message) ? "order was cancelled before this payment arrived" : "order already paid with another payment";
+      const whyZh = /cancelled/.test(body.error.message) ? "订单在付款到账前已取消" : "订单已用另一笔付款付过";
       try {
         // Stripe 会在三天内重发同一通知，而它的幂等键 24 小时后失效：先确认这笔还没退过，避免退两次
         const { rows: done } = await db.query("SELECT 1 FROM webhook_failures WHERE payment_ref = $1 AND code = 'AUTO_REFUNDED'", [paymentIntentId]);
         if (done.length || (await stripe.refundedCents(paymentIntentId)) > 0) {
-          return { ok: true, orderId, kind: "order", ignored: "duplicate payment already refunded" };
+          return { ok: true, orderId, kind: "order", ignored: `${why}; already refunded` };
         }
         const back = await stripe.refundAll(paymentIntentId, `unapplied-${paymentIntentId}`);
-        const message = `order already paid with another payment; refunded in full (${back.refundId}, ${back.status})`;
+        const message = `${why}; refunded in full (${back.refundId}, ${back.status})`;
         await recordFailure(db, { paymentRef: paymentIntentId, eventId: event?.id ?? null, eventType: event?.type ?? null, orderId, code: "AUTO_REFUNDED", message });
-        await notify?.(`猫楽商城：订单 ${orderId} 收到重复付款，已自动退回`, `付款 ${paymentIntentId} 没有入账（订单已用另一笔付款付过），已整笔退回买家：${back.refundId}（${back.status}）。\n后台「订单与退款」页顶部可以看到这条记录。`).catch(() => {});
-        return { ok: true, orderId, kind: "order", ignored: "duplicate payment refunded", refundId: back.refundId };
+        await notify?.(`猫楽商城：订单 ${orderId} 的一笔付款已自动退回`, `付款 ${paymentIntentId} 没有入账（${whyZh}），已整笔退回买家：${back.refundId}（${back.status}）。\n后台「订单与退款」页顶部可以看到这条记录。`).catch(() => {});
+        return { ok: true, orderId, kind: "order", ignored: `${why}; refunded`, refundId: back.refundId };
       } catch (refundErr) {
         // 自动退回失败：留给管理员处理，不让 Stripe 无限重试
-        const m = `order already paid with another payment; automatic refund failed: ${(refundErr as Error).message}`.slice(0, 500);
+        const m = `${why}; automatic refund failed: ${(refundErr as Error).message}`.slice(0, 500);
         await recordFailure(db, { paymentRef: paymentIntentId, eventId: event?.id ?? null, eventType: event?.type ?? null, orderId, code: "DUPLICATE_PAYMENT", message: m }).catch(() => {});
-        await notify?.(`猫楽商城：订单 ${orderId} 收到重复付款，自动退回失败`, `付款 ${paymentIntentId}：${m}\n请在 Stripe 后台手动退款。`).catch(() => {});
+        await notify?.(`猫楽商城：订单 ${orderId} 的一笔付款自动退回失败`, `付款 ${paymentIntentId}：${m}\n请在 Stripe 后台手动退款。`).catch(() => {});
         return { ok: false, retry: false, code: "DUPLICATE_PAYMENT", message: m, orderId };
       }
     }

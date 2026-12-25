@@ -394,7 +394,7 @@ export const paymentsReconcile = defineOperation({
   audience: ["admin"],
   summary: {
     en: "Check an unpaid order against the payment provider and record the payment if it went through (when a payment notification was lost or failed).",
-    zh: "向支付渠道核对一笔未付款的订单：如果其实已经付款成功（付款通知丢了或处理失败），就把这笔付款记进账本。",
+    zh: "向支付渠道核对一笔未付款的订单：如果其实已经付款成功（付款通知丢了或处理失败），就把这笔付款记进账本；已取消的订单找到付款则整笔退回。",
   },
   input: z.object({ orderId: id }),
   output: z.object({ found: z.boolean(), recorded: z.boolean(), paymentRef: z.string().nullable(), code: z.string().optional(), message: z.string().optional() }),
@@ -402,11 +402,15 @@ export const paymentsReconcile = defineOperation({
     const stripe = ctx.services.stripe;
     if (!stripe) throw new ApiError(503, "PAYMENTS_UNAVAILABLE", "payments are not configured");
     const { order } = await canSee(ctx, input.orderId);
-    if (order.status !== "placed") return { found: true, recorded: false, paymentRef: null, code: "INVALID_STATE", message: `order is ${order.status}` };
+    // 已取消的订单也查：付款通知丢了的话，找到付款会自动整笔退回（不入账）
+    if (order.status !== "placed" && order.status !== "cancelled") return { found: true, recorded: false, paymentRef: null, code: "INVALID_STATE", message: `order is ${order.status}` };
     const pi = await stripe.findOrderPayment(input.orderId);
     if (!pi) return { found: false, recorded: false, paymentRef: null };
     const r = await applyStripePayment(ctx.db(), stripe, pi, undefined, adminNotifier(ctx.services));
-    return r.ok ? { found: true, recorded: true, paymentRef: pi } : { found: true, recorded: false, paymentRef: pi, code: r.code, message: r.message };
+    if (!r.ok) return { found: true, recorded: false, paymentRef: pi, code: r.code, message: r.message };
+    // 找到了但不入账（订单已取消等）：已自动退回
+    if (r.ignored) return { found: true, recorded: false, paymentRef: pi, code: "AUTO_REFUNDED", message: String(r.ignored) };
+    return { found: true, recorded: true, paymentRef: pi };
   },
 });
 
@@ -416,7 +420,7 @@ export const paymentsFailures = defineOperation({
   audience: ["admin"],
   summary: {
     en: "Open payment alerts: notifications that could not be recorded, duplicate payments refunded automatically, refunds that do not match Stripe.",
-    zh: "未处理的付款提醒：没能入账的付款通知、自动退回的重复付款、和 Stripe 对不上的退款。",
+    zh: "未处理的付款提醒：没能入账的付款通知、自动退回的付款（重复付款、订单取消后才到的付款）、和 Stripe 对不上的退款。",
   },
   input: z.object({}),
   output: z.object({

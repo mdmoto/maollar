@@ -22,6 +22,10 @@ const stripeFetch = (async (url: string | URL | Request, init: RequestInit = {})
   const u = String(url);
   stripeCalls.push({ url: u, body: String(init.body ?? "") });
   if (u.endsWith("/checkout/sessions")) return Response.json({ id: "cs_1", url: "https://checkout.stripe.com/c/pay/cs_1" });
+  if (u.includes("/checkout/sessions?")) {
+    const orderId = (globalThis as any).__orderId;
+    return Response.json({ data: [{ client_reference_id: orderId, payment_status: "paid", payment_intent: (globalThis as any).__sessionPi ?? "pi_1" }] });
+  }
   const pi = /\/payment_intents\/(pi_\w+)/.exec(u)?.[1];
   if (pi) {
     const orderId = (globalThis as any).__orderId;
@@ -224,6 +228,38 @@ describe("buying end to end", () => {
     expect((await call(admin, "payments.failures", {}, "GET")).body.items).toEqual([expect.objectContaining({ paymentRef: `refund:${orderId}`, code: "REFUND_MISMATCH" })]);
     expect((await call(admin, "payments.dismiss", { paymentRef: `refund:${orderId}` })).body.error.code).toBe("INVALID_STATE");
     expect(refundsAt.pi_1).toEqual([1000, 500]);
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("refunds a payment that arrives after the buyer cancelled, and keeps the order cancelled", async () => {
+    const { supplierId, skuId } = await listed();
+    await shippingCommands(domainKernel).declare(db, { kind: "supplier", id: supplierId }, { supplierId, market: "US", rule: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 2, transitDaysMin: 7, transitDaysMax: 12 } });
+    const { orderId } = (await call(alice, "orders.place", { items: [{ skuId, qty: 2 }], shipTo: address })).body;
+    (globalThis as any).__orderId = orderId;
+    expect((await call(alice, "orders.cancel", { orderId })).status).toBe(200);
+    // 买家取消时付款页还开着，之后付了款
+    const late = await webhook({ id: "evt_late", type: "payment_intent.succeeded", data: { object: { id: "pi_1" } } });
+    expect(late.status).toBe(200);
+    expect(refundsAt.pi_1).toEqual([paidCents]);
+    expect((await call(alice, "orders.get", { orderId }, "GET")).body.status).toBe("cancelled");
+    expect((await db.query("SELECT * FROM events WHERE type = 'PaymentCaptured'")).rows).toHaveLength(0);
+    expect(formatAmount(posted(await readBalance(db, acct.payable(supplierId, "CNY"))))).toBe("0.00000000");
+    const alerts = (await call(admin, "payments.failures", {}, "GET")).body.items;
+    expect(alerts).toEqual([expect.objectContaining({ paymentRef: "pi_1", code: "AUTO_REFUNDED", message: expect.stringMatching(/cancelled/) })]);
+    // 后台"向 Stripe 核对付款"也不会把它记成已付款，也不会再退一次
+    expect((await call(admin, "payments.reconcile", { orderId })).body).toMatchObject({ found: true, recorded: false, paymentRef: "pi_1", code: "AUTO_REFUNDED" });
+    expect((await call(alice, "orders.get", { orderId }, "GET")).body.status).toBe("cancelled");
+    expect(refundsAt.pi_1).toEqual([paidCents]);
+
+    // 另一笔：取消后付了款、但付款通知丢了。后台核对能找出来并退回
+    const second = (await call(alice, "orders.place", { items: [{ skuId, qty: 1 }], shipTo: address })).body.orderId as string;
+    (globalThis as any).__orderId = second;
+    (globalThis as any).__sessionPi = "pi_3";
+    await call(alice, "orders.cancel", { orderId: second });
+    expect((await call(admin, "payments.reconcile", { orderId: second })).body).toMatchObject({ found: true, recorded: false, paymentRef: "pi_3", code: "AUTO_REFUNDED" });
+    expect(refundsAt.pi_3).toEqual([paidCents]);
+    expect((await call(alice, "orders.get", { orderId: second }, "GET")).body.status).toBe("cancelled");
+    delete (globalThis as any).__sessionPi;
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 
