@@ -5,6 +5,7 @@
 export const accountEn = {
   "nav.account": "Account",
   "account.title": "Your account",
+  "account.signedInAs": "Signed in as",
   "account.maocoin": "Maocoin",
   "account.available": "Available",
   "account.frozenRewards": "Unlocks after delivery",
@@ -143,6 +144,7 @@ type Keys = keyof typeof accountEn;
 export const accountTh: Record<Keys, string> = {
   "nav.account": "บัญชี",
   "account.title": "บัญชีของคุณ",
+  "account.signedInAs": "เข้าสู่ระบบด้วย",
   "account.maocoin": "Maocoin",
   "account.available": "ใช้ได้",
   "account.frozenRewards": "ปลดล็อกเมื่อได้รับสินค้า",
@@ -279,6 +281,7 @@ export const accountTh: Record<Keys, string> = {
 export const accountAr: Record<Keys, string> = {
   "nav.account": "الحساب",
   "account.title": "حسابك",
+  "account.signedInAs": "تم تسجيل الدخول باسم",
   "account.maocoin": "Maocoin",
   "account.available": "متاح",
   "account.frozenRewards": "يُفتح بعد الاستلام",

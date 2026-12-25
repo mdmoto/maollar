@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { command, hasToken, query, setToken } from "./api";
 
-type Me = { kind: string; id: string };
+type Me = { kind: string; id: string; email?: string };
 type Ctx = { me: Me | null; loading: boolean; signIn(token: string): Promise<void>; signOut(): Promise<void> };
 const Session = createContext<Ctx | null>(null);
 

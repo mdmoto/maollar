@@ -49,6 +49,11 @@ export function Account() {
   return (
     <div className="account-page">
       <h1 className="page-title">{t("account.title")}</h1>
+      {me.email && (
+        <p className="account-who muted">
+          {t("account.signedInAs")} <strong dir="ltr">{me.email}</strong>
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
 
       <section className="panel" aria-labelledby="mc">

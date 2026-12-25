@@ -161,6 +161,9 @@ describe("AI agents with mandates (RFC 9421)", () => {
     const { mandateId } = (await call("mandate.issue", { agentName: "shopping bot", agentKey: keys.publicKey, scopes: ["orders.place"] }, { token: buyer.token })).body;
     const me = await (await app.request(`${BASE}/v1/auth.me`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/auth.me` }, keys.privateKey, mandateId) })).json();
     expect(me).toMatchObject({ kind: "agent", mandateId, onBehalfOf: buyer.account.accountId, scopes: ["orders.place"] });
+    // AI 拿不到买家的邮箱；买家自己登录时能看到当前是哪个邮箱
+    expect(me.email).toBeUndefined();
+    expect((await call("auth.me", {}, { token: buyer.token, method: "GET" })).body.email).toMatch(/@/);
     const mine = await app.request(`${BASE}/v1/orders.listMine`, { headers: await signRequest({ method: "GET", url: `${BASE}/v1/orders.listMine` }, keys.privateKey, mandateId) });
     expect(mine.status).toBe(200);
     expect((await signed(keys.privateKey, mandateId, "product.draft", { supplierId: "sup_x", title: { zh: "x" }, category: "home", description: { zh: "x" } })).body.error.code).toBe("SCOPE_REQUIRED");

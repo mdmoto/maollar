@@ -173,8 +173,10 @@ export const authMe = defineOperation({
     mandateId: z.string().optional(),
     onBehalfOf: z.string().optional(),
     scopes: z.array(z.string()).nullable(),
+    email: z.string().optional().describe("Signed-in person's email (only for a person's own session, never for an AI)"),
   }),
-  handler: async (_input, ctx) => ({ ...ctx.actor!, scopes: ctx.scopes }),
+  // 人登录时返回自己的邮箱，让页面显示"当前登录的是哪个账号"；AI 调用时不返回
+  handler: async (_input, ctx) => ({ ...ctx.actor!, scopes: ctx.scopes, ...(ctx.session?.email ? { email: ctx.session.email } : {}) }),
 });
 
 // ---------- 授权凭证 ----------

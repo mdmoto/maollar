@@ -1848,3 +1848,8 @@ fieldset.delivery:disabled label {
     grid-row: 2;
   }
 }
+
+/* 账户页：当前登录的邮箱 */
+.account-who {
+  margin: -0.5rem 0 1.25rem;
+}

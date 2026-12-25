@@ -162,6 +162,7 @@ describe("OAuth for MCP clients", () => {
     for (const hidden of ["product.draft", "orders.markShipped", "supplier.get", "orders.listForSupplier", "auth.requestCode", "auth.verifyCode"]) expect(names).not.toContain(hidden);
     const me = await mcp("/mcp/buyer", { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "auth.me", arguments: {} } }, t.body.access_token);
     expect(me.body.result.structuredContent).toMatchObject({ kind: "agent", mandateId: approved.body.mandateId, onBehalfOf: expect.stringMatching(/^buyer:/), scopes: ["orders.place"] });
+    expect(me.body.result.structuredContent.email).toBeUndefined();
     const mine = await mcp("/mcp/buyer", { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "orders.listMine", arguments: {} } }, t.body.access_token);
     expect(mine.body.result.structuredContent).toEqual({ items: [] });
     // 没有的权限照样拒绝
