@@ -18,7 +18,16 @@ export function OrderPage() {
   const [error, setError] = useState<string | null>(null);
   const [paymentsOff, setPaymentsOff] = useState(Boolean((location.state as { paymentsOff?: boolean } | null)?.paymentsOff));
 
-  const load = useCallback(() => query<Order>("orders.get", { orderId }).then(setO, (e) => setError(explain(e))), [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [missing, setMissing] = useState(false);
+  const load = useCallback(
+    () =>
+      query<Order>("orders.get", { orderId }).then(setO, (e) => {
+        // 订单不在当前账号下（常见于换了 Google 账号）：说清楚当前是哪个账号，而不是只报"出错了"
+        if (e instanceof ApiError && e.code === "NOT_FOUND") setMissing(true);
+        else setError(explain(e));
+      }),
+    [orderId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   useEffect(() => {
     if (me) void load();
   }, [me, load]);
@@ -82,6 +91,15 @@ export function OrderPage() {
 
   if (loading) return <p className="muted">{t("loading")}</p>;
   if (!me) return <Navigate to={`/signin?next=/orders/${orderId}`} replace />;
+  if (!o && missing)
+    return (
+      <div className="stack">
+        <p>{me.email ? t("order.notInAccount", { email: me.email }) : t("order.notInAccountPlain")}</p>
+        <p>
+          <Link to="/orders">{t("orders.title")}</Link>
+        </p>
+      </div>
+    );
   if (!o) return <p className={error ? "error" : "muted"}>{error ?? t("loading")}</p>;
 
   const a = o.shipTo;
