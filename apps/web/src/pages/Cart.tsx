@@ -1,19 +1,21 @@
 import { Link, useNavigate } from "react-router";
 import { REFERENCE_ROUTE } from "../api";
 import { useCart, type CartItem } from "../cart";
+import { DeliveryPicker } from "../components/DeliveryPicker";
 import { Stepper } from "../components/Stepper";
 import { Summary } from "../components/Summary";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 import { useSession } from "../session";
-import { useQuote } from "../useQuote";
+import { useDeliveryChoice, useQuote } from "../useQuote";
 
 export function Cart() {
   const { t, usd, num, market, explain } = useI18n();
   const { items, setQty, remove } = useCart();
   const { me } = useSession();
   const navigate = useNavigate();
-  const { quote, problem, loading } = useQuote(items, market);
+  const { picks, choose } = useDeliveryChoice(market);
+  const { quote, problem, loading } = useQuote(items, market, picks);
   const country = t(`market.${market}` as MessageKey);
 
   if (!items.length)
@@ -49,6 +51,7 @@ export function Cart() {
                     </span>
                   )}
                 </div>
+                <DeliveryPicker quote={quote} supplierId={supplierId} choose={choose} disabled={loading} />
                 {noShip && <p className="banner small">{t("cart.noShip", { factory: list[0]!.supplierName, country })}</p>}
                 {list.map((i) => {
                   const line = quote?.lines.find((l) => l.skuId === i.skuId);

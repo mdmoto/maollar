@@ -167,5 +167,39 @@ describe("platform logistics (4PX) and product-page estimates", () => {
     expect(payables).toHaveLength(1);
     expect((await verifyLog(db)).problems).toEqual([]);
   });
+
+  it("lets the buyer pick a faster route, charges that route, and refuses a route that is gone", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    await shipping.declare(db, boss, { supplierId, market: "TH", rule: { mode: "platform", carrier: "4px", handlingDays: 2 } });
+    const timed = async (req: { weightKg: string }) => [
+      ...(await fourPx(req)).map((r) => ({ ...r, info: { estimated_time: r.route === "PX-EXPRESS" ? "3-5" : "8-20" } })),
+      // 又贵又慢的线路不给买家选
+      { route: "PX-SLOW", currency: "CNY" as const, cost: "99.00", info: { estimated_time: "15-30" } },
+    ];
+    const o = orderCommands(domainKernel, fx, timed);
+    const q = await o.quote(db, { items: [{ skuId, qty: 1 }], market: "TH" });
+    expect(q.shipping[0]!.route).toBe("PX-ECONOMY");
+    expect(q.shippingOptions).toEqual([
+      {
+        supplierId,
+        options: [
+          { route: "PX-ECONOMY", tier: "economy", priceUsd: q.shipping[0]!.priceUsd, etaDays: { min: 10, max: 22 } },
+          { route: "PX-EXPRESS", tier: "express", priceUsd: expect.any(String), etaDays: { min: 5, max: 7 } },
+        ],
+      },
+    ]);
+    const pick = [{ supplierId, route: "PX-EXPRESS" }];
+    const fast = await o.quote(db, { items: [{ skuId, qty: 1 }], market: "TH", shipping: pick });
+    expect(fast.shipping[0]).toMatchObject({ route: "PX-EXPRESS", cost: "93.60000000", etaDays: { min: 5, max: 7 } });
+    expect(Number(fast.totals.totalUsd)).toBeGreaterThan(Number(q.totals.totalUsd));
+    const th = { ...address, country: "TH" as const, city: "Bangkok", postalCode: "10110" };
+    const { orderId, totals } = await o.place(db, buyer, { items: [{ skuId, qty: 1 }], shipTo: th, shipping: pick });
+    expect(totals).toEqual(fast.totals);
+    expect((await getOrder(db, orderId)).placed!.shipping[0]).toMatchObject({ route: "PX-EXPRESS", cost: "93.60000000" });
+    // 报价时选的线路没了：报价退回最便宜的，下单直接拒绝（不悄悄换价）
+    const gone = [{ supplierId, route: "PX-GONE" }];
+    expect((await o.quote(db, { items: [{ skuId, qty: 1 }], market: "TH", shipping: gone })).shipping[0]!.route).toBe("PX-ECONOMY");
+    await rejects(o.place(db, buyer, { items: [{ skuId, qty: 1 }], shipTo: th, shipping: gone }), "INCOMPLETE");
+  });
 });
 

@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { ApiError, command, type Address } from "../api";
 import { useCart } from "../cart";
+import { DeliveryPicker } from "../components/DeliveryPicker";
 import { Summary } from "../components/Summary";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
 import { useSession } from "../session";
-import { useQuote } from "../useQuote";
+import { useDeliveryChoice, useQuote } from "../useQuote";
 
 function rememberedEmail() {
   try {
@@ -21,7 +22,8 @@ export function Checkout() {
   const { me, loading } = useSession();
   const { items, clear } = useCart();
   const navigate = useNavigate();
-  const { quote, problem, loading: quoting } = useQuote(items, market);
+  const { picks, choose } = useDeliveryChoice(market);
+  const { quote, problem, loading: quoting } = useQuote(items, market, picks);
   const [a, setA] = useState<Omit<Address, "country">>({ name: "", line1: "", line2: "", city: "", region: "", postalCode: "", phone: "", email: rememberedEmail() });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,9 @@ export function Checkout() {
     let orderId: string | null = null;
     try {
       const shipTo = Object.fromEntries(Object.entries({ ...a, country: market }).flatMap(([k, v]) => (clean(v) ? [[k, clean(v)]] : []))) as unknown as Address;
-      const r = await command<{ orderId: string }>("orders.place", { items: items.map((i) => ({ skuId: i.skuId, qty: i.qty })), shipTo });
+      // 按买家刚看到的报价下单：每个商家用页面上选中的线路，服务端重新算价
+      const shipping = (quote?.shipping ?? []).flatMap((s) => (s.route ? [{ supplierId: s.supplierId, route: s.route }] : []));
+      const r = await command<{ orderId: string }>("orders.place", { items: items.map((i) => ({ skuId: i.skuId, qty: i.qty })), shipTo, ...(shipping.length ? { shipping } : {}) });
       orderId = r.orderId;
       clear();
       const pay = await command<{ url: string }>("payments.checkout", { orderId });
@@ -61,6 +65,7 @@ export function Checkout() {
   }
 
   const r = (k: string) => t(`checkout.${k}.${market}` as MessageKey);
+  const suppliers = [...new Map(items.map((i) => [i.supplierId, i.supplierName])).entries()];
   return (
     <>
       <h1 className="page-title">{t("checkout.title")}</h1>
@@ -109,6 +114,16 @@ export function Checkout() {
               <input id="em" type="email" autoComplete="email" dir="ltr" required value={a.email} onChange={set("email")} />
             </div>
           </div>
+          {suppliers.map(([supplierId, name]) => (
+            <DeliveryPicker
+              key={supplierId}
+              quote={quote}
+              supplierId={supplierId}
+              label={suppliers.length > 1 ? t("ship.speedFrom", { factory: name }) : undefined}
+              choose={choose}
+              disabled={quoting || busy}
+            />
+          ))}
           <p className="xs muted">{t("checkout.note")}</p>
         </div>
         <aside>

@@ -105,7 +105,7 @@ export function OrderDetail() {
         </ul>
         <p className="muted small">
           总重约 {Number(o.shipping[0]?.weightKg ?? 0).toFixed(2)} 千克 ·{" "}
-          {platform ? `平台物流：${o.shipping[0]?.route ?? "4PX"}，交给 4PX 揽收即可` : "自己发货"}
+          {platform ? `平台物流：买家付的是 ${o.shipping[0]?.route ?? "4PX"} 线路的运费，交给 4PX 时请按这条线路下单` : "自己发货"}
         </p>
         {a && (
           <>

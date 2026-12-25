@@ -113,7 +113,16 @@ export type Estimate = { market: string; minUsd: string; maxUsd: string; etaDays
 export const REFERENCE_ROUTE = "4px-estimate";
 export type QuoteLine = { lineId: string; productId: string; skuId: string; supplierId: string; qty: number; unitPriceUsd: string; lineTotalUsd: string };
 export type QuoteShipping = { supplierId: string; route?: string; priceUsd: string; weightKg: string; etaDays: { min: number; max: number } };
-export type Quote = { market: Market; lines: QuoteLine[]; shipping: QuoteShipping[]; totals: { itemsUsd: string; shippingUsd: string; totalUsd: string } };
+export type DeliveryTier = "economy" | "standard" | "express";
+export type DeliveryOption = { route: string; tier: DeliveryTier; priceUsd: string; etaDays: { min: number; max: number } };
+export type Quote = {
+  market: Market;
+  lines: QuoteLine[];
+  shipping: QuoteShipping[];
+  /** 每个商家可选的配送速度；只有一条时不用选 */
+  shippingOptions?: { supplierId: string; options: DeliveryOption[] }[];
+  totals: { itemsUsd: string; shippingUsd: string; totalUsd: string };
+};
 export type Address = { name: string; line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: Market; phone?: string; email?: string };
 export type Order = {
   orderId: string;

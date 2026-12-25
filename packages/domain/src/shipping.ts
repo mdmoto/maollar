@@ -325,6 +325,33 @@ export async function shippingOptions(
   return out.sort((a, b) => (parseAmount(a.priceUsd) < parseAmount(b.priceUsd) ? -1 : 1));
 }
 
+/** 买家看到的配送速度档位：最便宜的是 economy，最快的是 express，中间的是 standard */
+export type DeliveryTier = "economy" | "standard" | "express";
+export type DeliveryOption = { route: string; tier: DeliveryTier; priceUsd: string; etaDays: { min: number; max: number } };
+
+/**
+ * 给买家选的线路：从便宜到贵，只留"更贵就必须更快"的线路（又贵又不快的去掉），
+ * 最多三条（最便宜、最快、中间一条）。只有一条时不用选。
+ */
+export function deliveryChoices(quotes: ShippingQuote[]): DeliveryOption[] {
+  const sorted = [...quotes].sort((a, b) => {
+    const d = parseAmount(a.priceUsd) - parseAmount(b.priceUsd);
+    return d !== 0n ? (d < 0n ? -1 : 1) : a.etaDays.max - b.etaDays.max || a.etaDays.min - b.etaDays.min;
+  });
+  const kept: ShippingQuote[] = [];
+  for (const q of sorted) {
+    const last = kept[kept.length - 1];
+    if (!last || q.etaDays.max < last.etaDays.max || (q.etaDays.max === last.etaDays.max && q.etaDays.min < last.etaDays.min)) kept.push(q);
+  }
+  const picked = kept.length <= 3 ? kept : [kept[0]!, kept[Math.floor((kept.length - 1) / 2)]!, kept[kept.length - 1]!];
+  return picked.map((q, i) => ({
+    route: q.route,
+    tier: i === 0 ? "economy" : i === picked.length - 1 ? "express" : "standard",
+    priceUsd: q.priceUsd,
+    etaDays: q.etaDays,
+  }));
+}
+
 export function quoteShipping(rule: ShippingRule, weightKg: string, rate: { usdRate: string }) {
   const cost = shippingCost(rule, weightKg);
   const costUsd = rule.currency === "USD" ? cost : convertToUsd(cost, rate.usdRate);

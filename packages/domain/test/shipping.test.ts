@@ -3,6 +3,7 @@ import {
   cachedQuoter,
   chargeableWeightKg,
   combineDims,
+  deliveryChoices,
   packageDimsCm,
   PLATFORM_TRANSIT_DAYS,
   REFERENCE_ROUTE,
@@ -99,5 +100,23 @@ describe("route transit days from the carrier", () => {
       ["FAST", { min: 5, max: 12 }],
       ["PLAIN", { min: 2 + PLATFORM_TRANSIT_DAYS.US.min, max: 2 + PLATFORM_TRANSIT_DAYS.US.max }],
     ]);
+  });
+
+  it("offers at most three routes, each dearer one faster, labelled economy / standard / express", () => {
+    const q = (route: string, priceUsd: string, min: number, max: number) => ({ payee: "carrier:4px", route, currency: "CNY" as const, cost: "1", costUsd: "1", priceUsd, etaDays: { min, max } });
+    const out = deliveryChoices([
+      q("D", "12.00", 4, 8),
+      q("A", "8.00", 10, 22),
+      q("X", "9.00", 12, 25), // 更贵但更慢：去掉
+      q("B", "8.30", 9, 14),
+      q("C", "10.00", 6, 10),
+      q("E", "20.00", 3, 5),
+    ]);
+    expect(out.map((o) => [o.route, o.tier])).toEqual([
+      ["A", "economy"],
+      ["C", "standard"],
+      ["E", "express"],
+    ]);
+    expect(deliveryChoices([q("ONLY", "5.00", 7, 9)]).map((o) => o.tier)).toEqual(["economy"]);
   });
 });

@@ -1787,3 +1787,64 @@ fieldset.limits {
 .legal li + li {
   margin-block-start: 0.5rem;
 }
+
+/* 配送速度：每个商家一组，选中项描边 */
+fieldset.delivery {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.9rem;
+  display: grid;
+  gap: 0.4rem;
+}
+fieldset.delivery legend {
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+  padding: 0;
+  margin-block-end: 0.4rem;
+}
+fieldset.delivery label {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  cursor: pointer;
+  color: var(--ink);
+}
+fieldset.delivery label.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+fieldset.delivery input {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+fieldset.delivery .tier {
+  font-weight: var(--w-medium);
+}
+fieldset.delivery .days {
+  color: var(--ink-soft);
+}
+fieldset.delivery .price {
+  min-width: 4.5rem;
+  text-align: end;
+}
+fieldset.delivery:disabled label {
+  cursor: progress;
+  opacity: 0.7;
+}
+@media (max-width: 30rem) {
+  fieldset.delivery label {
+    grid-template-columns: auto 1fr auto;
+  }
+  fieldset.delivery .days {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+}

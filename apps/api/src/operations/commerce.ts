@@ -82,10 +82,20 @@ export const catalogShippingEstimate = defineOperation({
 
 // ---------- 下单 ----------
 
+const routeChoice = z
+  .array(z.object({ supplierId: id, route: z.string().min(1).max(100) }))
+  .max(50)
+  .describe("Optional delivery choice per supplier, taken from shippingOptions in orders.quote. Without it the cheapest route is used.");
 const quoteOut = z.object({
   market: z.string(),
   lines: z.array(z.record(z.string(), z.unknown())),
   shipping: z.array(z.record(z.string(), z.unknown())),
+  shippingOptions: z.array(
+    z.object({
+      supplierId: z.string(),
+      options: z.array(z.object({ route: z.string(), tier: z.enum(["economy", "standard", "express"]), priceUsd: z.string(), etaDays: z.object({ min: z.number(), max: z.number() }) })),
+    }),
+  ),
   totals: z.object({ itemsUsd: z.string(), shippingUsd: z.string(), totalUsd: z.string() }),
 });
 
@@ -94,10 +104,15 @@ export const ordersQuote = defineOperation({
   kind: "query",
   audience: ["public"],
   summary: {
-    en: "Price a basket for a destination: zero-profit item prices, shipping at cost plus payment fee, delivery estimate per supplier. GET with ?items=[{\"skuId\":…,\"qty\":…}]&market=US",
-    zh: "按目的地计算购物篮：零利润商品价、运费成本加支付手续费、各商家的送达时间。",
+    en: "Price a basket for a destination: zero-profit item prices, shipping at cost plus payment fee, delivery estimate per supplier. shippingOptions lists the delivery speeds the buyer can choose (economy is cheapest, express is fastest); pass a choice back as shipping to price it, and to orders.place to order it. Ask the buyer when speed matters. GET with ?items=[{\"skuId\":…,\"qty\":…}]&market=US",
+    zh: "按目的地计算购物篮：零利润商品价、运费成本加支付手续费、各商家的送达时间。shippingOptions 是买家可选的配送速度（economy 最便宜，express 最快）；把选择作为 shipping 传回来即按它报价，下单时同样传给 orders.place。",
   },
-  input: z.object({ items: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), items), market, postalCode: z.string().max(20).optional() }),
+  input: z.object({
+    items: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), items),
+    market,
+    postalCode: z.string().max(20).optional(),
+    shipping: z.preprocess((v) => (typeof v === "string" ? JSON.parse(v) : v), routeChoice).optional(),
+  }),
   output: quoteOut,
   handler: (input, ctx) => orders(ctx).quote(ctx.db(), input) as never,
 });
@@ -120,10 +135,10 @@ export const ordersPlace = defineOperation({
   audience: ["buyer", "agent"],
   scope: "orders.place",
   summary: {
-    en: "Place an order. Prices are recomputed on the server. The address stays private. An agent must stay within the buyer's limits for its mandate, and the buyer is e-mailed at once. Payment is completed by the buyer (payments.checkout).",
-    zh: "下单。价格在服务端重新计算，地址只存私密部分。AI 下单不得超过买家给这张凭证设的额度，并会立即邮件通知买家。付款由买家本人完成（payments.checkout）。",
+    en: "Place an order. Prices are recomputed on the server; pass the buyer's delivery choice as shipping (from orders.quote), otherwise the cheapest route is used. The address stays private. An agent must stay within the buyer's limits for its mandate, and the buyer is e-mailed at once. Payment is completed by the buyer (payments.checkout).",
+    zh: "下单。价格在服务端重新计算；买家选的配送速度作为 shipping 传入（来自 orders.quote），不传就用最便宜的线路。地址只存私密部分。AI 下单不得超过买家给这张凭证设的额度，并会立即邮件通知买家。付款由买家本人完成（payments.checkout）。",
   },
-  input: z.object({ items, shipTo }),
+  input: z.object({ items, shipTo, shipping: routeChoice.optional() }),
   output: z.object({ orderId: id, totals: z.object({ itemsUsd: z.string(), shippingUsd: z.string(), totalUsd: z.string() }), ...seqOut }),
   async handler(input, ctx) {
     const r = await orders(ctx).place(ctx.db(), ctx.actor!, input as never, key(ctx));

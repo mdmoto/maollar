@@ -5,7 +5,7 @@ import { DomainError, eventInput, id, loadStream, newId, usd, decimal, type Comm
 import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
-import { combineDims, dbCachedQuoter, MARKETS, packageDimsCm, packageWeightKg, REFERENCE_DESTINATIONS, REFERENCE_ROUTE, shippingOptions, shippingRuleFor, type CarrierQuoter, type Market, type ParcelDims } from "./shipping.js";
+import { combineDims, dbCachedQuoter, deliveryChoices, MARKETS, packageDimsCm, packageWeightKg, REFERENCE_DESTINATIONS, REFERENCE_ROUTE, shippingOptions, shippingRuleFor, type CarrierQuoter, type DeliveryOption, type Market, type ParcelDims } from "./shipping.js";
 import { checkMandateLimits } from "./mandate.js";
 
 /**
@@ -144,8 +144,18 @@ const cents = (a: Amount) => a; // 金额已是两位小数的价格
 export async function quoteOrder(
   db: Sql,
   fx: FxProvider,
-  input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined; city?: string | undefined; state?: string | undefined },
+  input: {
+    items: { skuId: string; qty: number }[];
+    market: Market;
+    postalCode?: string | undefined;
+    city?: string | undefined;
+    state?: string | undefined;
+    /** 买家选的线路（每个商家一条）；不选就用最便宜的 */
+    shipping?: { supplierId: string; route: string }[] | undefined;
+  },
   live?: CarrierQuoter,
+  /** 下单时为 true：选的线路已经没有了就报错，不悄悄换成别的价格 */
+  strictChoice = false,
 ) {
   if (!input.items.length) throw new DomainError("INCOMPLETE", "no items");
   // 平台物流的报价走数据库缓存（24 小时），购物车和下单看到的是同一个价
@@ -189,6 +199,7 @@ export async function quoteOrder(
   }
 
   const shipping: z.infer<typeof shippingLine>[] = [];
+  const choices: { supplierId: string; options: DeliveryOption[] }[] = [];
   for (const supplierId of [...new Set(lines.map((l) => l.supplierId))]) {
     const rule = await shippingRuleFor(db, supplierId, input.market);
     if (!rule) throw new DomainError("INCOMPLETE", `supplier ${supplierId} does not ship to ${input.market}`, { supplierId, market: input.market });
@@ -197,22 +208,30 @@ export async function quoteOrder(
     // 包裹尺寸：每件都有长宽高时才估，否则交给物流商按默认尺寸算
     const sized = mine.map((l) => ({ dims: dims.get(l.skuId) ?? null, qty: l.qty }));
     const dimsCm = sized.every((x) => x.dims) ? combineDims(sized as { dims: ParcelDims; qty: number }[]) : undefined;
-    // 下单时取最便宜的线路；商家发货时可以选更合适的线路（差额处理见 docs/07）
-    const [best] = await shippingOptions(
+    const quotes = await shippingOptions(
       rule,
       { market: input.market, weightKg: formatAmount(weight), dimsCm, postalCode: input.postalCode, city: input.city, state: input.state },
       { rate: rates, carriers },
     );
+    // 买家选了线路就用它（任何可用线路都行），否则取最便宜的
+    const wanted = input.shipping?.find((c) => c.supplierId === supplierId)?.route;
+    let best = quotes[0]!;
+    if (wanted) {
+      const hit = quotes.find((x) => x.route === wanted);
+      if (hit) best = hit;
+      else if (strictChoice) throw new DomainError("INCOMPLETE", `shipping route ${wanted} is no longer available for this parcel; get a new quote`, { route: wanted });
+    }
+    choices.push({ supplierId, options: deliveryChoices(quotes) });
     shipping.push({
       supplierId,
-      payee: best!.payee,
-      route: best!.route,
+      payee: best.payee,
+      route: best.route,
       weightKg: formatAmount(weight),
-      currency: best!.currency,
-      cost: best!.cost,
-      costUsd: best!.costUsd,
-      priceUsd: best!.priceUsd,
-      etaDays: best!.etaDays,
+      currency: best.currency,
+      cost: best.cost,
+      costUsd: best.costUsd,
+      priceUsd: best.priceUsd,
+      etaDays: best.etaDays,
     });
   }
 
@@ -222,6 +241,8 @@ export async function quoteOrder(
     market: input.market,
     lines,
     shipping,
+    /** 每个商家可选的配送速度（只有一条时不用选） */
+    shippingOptions: choices,
     totals: { itemsUsd: formatAmount(itemsUsd), shippingUsd: formatAmount(shippingUsd), totalUsd: formatAmount(itemsUsd + shippingUsd) },
   };
 }
@@ -266,12 +287,24 @@ export function payablesFor(placed: z.infer<(typeof orderEvents)["OrderPlaced"]>
 
 export function orderCommands(kernel: DomainKernel, fx: FxProvider, carriers?: CarrierQuoter) {
   return {
-    quote: (db: Sql, input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined }) => quoteOrder(db, fx, input, carriers),
+    quote: (db: Sql, input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined; shipping?: { supplierId: string; route: string }[] | undefined }) =>
+      quoteOrder(db, fx, input, carriers),
 
-    async place(db: Db, actor: Actor, input: { items: { skuId: string; qty: number }[]; shipTo: ShipTo }, opts: CommandOptions = {}) {
+    async place(
+      db: Db,
+      actor: Actor,
+      input: { items: { skuId: string; qty: number }[]; shipTo: ShipTo; shipping?: { supplierId: string; route: string }[] | undefined },
+      opts: CommandOptions = {},
+    ) {
       const buyerRef = buyerOf(actor);
       const address = shipTo.parse(input.shipTo);
-      const q = await quoteOrder(db, fx, { items: input.items, market: address.country, postalCode: address.postalCode, city: address.city, state: address.region }, carriers);
+      const q = await quoteOrder(
+        db,
+        fx,
+        { items: input.items, market: address.country, postalCode: address.postalCode, city: address.city, state: address.region, shipping: input.shipping },
+        carriers,
+        true,
+      );
       // AI 替买家下单：不得超过买家给这张凭证设的额度
       await checkMandateLimits(db, actor, q.totals.totalUsd);
       const orderId = newId("ord");

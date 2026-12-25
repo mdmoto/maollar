@@ -186,7 +186,7 @@ export function ProductPage() {
             ) : (
               <>
                 <p>
-                  {/* 平台物流有很多条线路（含快递），下单时按最便宜的一条收，所以只显示起价 */}
+                  {/* 平台物流有很多条线路，这里显示最便宜那条；更快的线路在购物车里选 */}
                   <span className="num">
                     {estimate.mode === "platform" && estimate.routes > 1
                       ? t("ship.from", { min: usd(estimate.minUsd) })
@@ -196,6 +196,7 @@ export function ProductPage() {
                   {t("ship.days", { min: num(estimate.etaDays.min), max: num(estimate.etaDays.max) })}
                 </p>
                 <p className="muted xs">
+                  {estimate.mode === "platform" && estimate.routes > 1 && `${t("ship.faster")} `}
                   {estimate.estimated ? t("ship.reference") : t("ship.exact")} {t("ship.duties")}
                 </p>
               </>
