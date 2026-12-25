@@ -12,3 +12,4 @@ export * from "./orders.js";
 export * from "./wallet.js";
 export * from "./exchange.js";
 export * from "./anchor.js";
+export * from "./settlements.js";

@@ -626,3 +626,10 @@ dl.kv dd {
   padding-block: 0.35rem;
   overflow-wrap: anywhere;
 }
+
+/* 表格里的小按钮（应付结算的"登记付款"） */
+button.small {
+  min-height: 1.9rem;
+  padding: 0.2rem 0.7rem;
+  font-size: var(--t-s, 0.875rem);
+}

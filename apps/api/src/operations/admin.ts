@@ -1,10 +1,11 @@
+import { domainKernel, listSettlements, settleable, settlementCommands } from "@maollar/domain";
 import { formatAmount, parseAmount, tierAt, tierUpperBound } from "@maollar/shared";
 import { z } from "zod/v4";
 import { defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
  * 平台后台用的只读查询：待审核队列、商家和商品列表、全部订单、账本余额和应付款。
- * 写操作（审核、退款、邀请）沿用各自的业务接口，后台不另开后门。
+ * 写操作（审核、退款、邀请）沿用各自的业务接口，后台不另开后门；结算登记走核心记账规则 SettlementPaid。
  */
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -172,18 +173,34 @@ export const adminPayables = defineOperation({
   audience: ["admin"],
   summary: { en: "What the platform owes each supplier and carrier (posted and pending).", zh: "平台应付给各商家和物流商的金额（已入账和预留中）。" },
   input: z.object({}),
-  output: z.object({ items: z.array(balanceOut.extend({ party: z.string(), name: z.string().nullable() })) }),
+  output: z.object({
+    items: z.array(
+      balanceOut.extend({
+        party: z.string(),
+        name: z.string().nullable(),
+        held: z.string().describe("Owed for orders not yet confirmed delivered: not payable yet"),
+        payableNow: z.string().describe("What can be paid now (delivered orders only)"),
+      }),
+    ),
+  }),
   async handler(_input, ctx) {
     const rows = await balances(ctx, "(a.code LIKE '%:supplier:%:payable' OR a.code LIKE '%:carrier:%:payable')");
     const ids = rows.map((r) => r.account.split(":")[2]!);
     const { rows: names } = await ctx.db().query<{ id: string; company_name: string | null }>("SELECT id, company_name FROM suppliers_view WHERE id = ANY($1)", [ids]);
     const nameOf = new Map(names.map((n) => [n.id, n.company_name]));
-    return {
-      items: rows.map((r) => {
-        const [, kind, party] = r.account.split(":");
-        return { ...r, party: `${kind}:${party}`, name: kind === "carrier" ? party!.toUpperCase() : (nameOf.get(party!) ?? null) };
-      }),
-    };
+    const items = [];
+    for (const r of rows) {
+      const [, kind, party] = r.account.split(":");
+      const s = await settleable(ctx.db(), r.account);
+      items.push({
+        ...r,
+        party: `${kind}:${party}`,
+        name: kind === "carrier" ? party!.toUpperCase() : (nameOf.get(party!) ?? null),
+        held: formatAmount(s.held),
+        payableNow: formatAmount(s.payable),
+      });
+    }
+    return { items };
   },
 });
 
@@ -204,4 +221,62 @@ export const adminSearchMisses = defineOperation({
   },
 });
 
-export const ADMIN_OPERATIONS = [adminOverview, adminSuppliers, adminProducts, adminOrders, adminPayables, adminSearchMisses] as const;
+const decimal = z.string().regex(/^\d+(\.\d{1,2})?$/);
+
+export const settlementsRecord = defineOperation({
+  id: "settlements.record",
+  kind: "command",
+  audience: ["admin"],
+  summary: {
+    en: "Record a payout already made outside the platform (bank or Airwallex) to a supplier or carrier. Only the part owed for delivered orders can be paid. Append-only; the bank reference stays private.",
+    zh: "登记已经在线下（银行或 Airwallex）付给商家或物流商的款项。只能付已确认收货订单的那部分。只追加；银行流水号只存私密部分。",
+  },
+  input: z
+    .object({
+      supplierId: id.optional(),
+      carrier: z.string().regex(/^[a-z0-9]{2,20}$/).optional(),
+      currency: z.enum(["CNY", "USD"]),
+      amount: decimal,
+      usdSpent: decimal.optional().describe("Required for CNY: the US dollars actually spent"),
+      provider: z.string().max(32).optional(),
+      reference: z.string().max(100).optional(),
+      note: z.string().max(300).optional(),
+    })
+    .refine((x) => Boolean(x.supplierId) !== Boolean(x.carrier), "exactly one of supplierId or carrier"),
+  output: z.object({ batchId: z.string(), seq: z.number().int() }),
+  handler: (input, ctx) =>
+    settlementCommands(domainKernel).record(
+      ctx.db(),
+      ctx.actor!,
+      { ...(input.supplierId ? { supplierId: input.supplierId } : { carrier: input.carrier! }), currency: input.currency, amount: input.amount, usdSpent: input.usdSpent, provider: input.provider, reference: input.reference, note: input.note },
+      { idempotencyKey: ctx.idempotencyKey },
+    ),
+});
+
+export const settlementsList = defineOperation({
+  id: "settlements.list",
+  kind: "query",
+  audience: ["admin"],
+  summary: { en: "Payouts recorded so far, newest first.", zh: "已登记的结算付款，最新的在前。" },
+  input: z.object({}),
+  output: z.object({
+    items: z.array(
+      z.object({
+        seq: z.number(),
+        at: z.string(),
+        batchId: z.string(),
+        party: z.string(),
+        currency: z.string(),
+        amount: z.string(),
+        usdSpent: z.string().nullable(),
+        provider: z.string().nullable(),
+        reference: z.string().nullable(),
+        note: z.string().nullable(),
+        by: z.string(),
+      }),
+    ),
+  }),
+  handler: async (_input, ctx) => ({ items: await listSettlements(ctx.db()) }),
+});
+
+export const ADMIN_OPERATIONS = [adminOverview, adminSuppliers, adminProducts, adminOrders, adminPayables, adminSearchMisses, settlementsRecord, settlementsList] as const;

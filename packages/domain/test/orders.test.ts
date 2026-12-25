@@ -6,6 +6,9 @@ import { formatAmount } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   autoConfirmDeliveries,
+  listSettlements,
+  settleable,
+  settlementCommands,
   domainKernel,
   getOrder,
   orderCommands,
@@ -140,6 +143,49 @@ describe("orders", () => {
     // 再跑一次：没有可确认的
     expect(await autoConfirmDeliveries(db, domainKernel, { now: new Date(dueAt + 86_400_000) })).toMatchObject({ due: [], confirmed: [] });
     expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("pays a supplier only for delivered orders, records the payment append-only, and keeps profit at zero", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    const settle = settlementCommands(domainKernel);
+    const paidOrder = async (qty: number, key: string) => {
+      const { orderId } = await orders.place(db, buyer, { items: [{ skuId, qty }], shipTo: address });
+      const s = await getOrder(db, orderId);
+      await domainKernel.commit(db, {
+        streamType: "order",
+        streamId: orderId,
+        expectedVersion: s.version,
+        type: "PaymentCaptured",
+        public: { orderId, buyerRef: "byr_alice", provider: "stripe", providerRef: key, amountUsd: s.placed!.totals.totalUsd, providerFeeUsd: "1.00", eligibleUsd: s.placed!.totals.itemsUsd, payables: payablesFor(s.placed!).payables } as never,
+        actor: { kind: "provider", id: "stripe" },
+      });
+      return orderId;
+    };
+    const a = await paidOrder(2, "pi_a"); // 应付 145 + 运费 40 = 185 元
+    const b = await paidOrder(1, "pi_b"); // 应付 72.50 + 运费 30 = 102.50 元
+    const account = `CNY:supplier:${supplierId}:payable`;
+    // 两单都没确认收货：全部压着，一分都不能付
+    expect(await settleable(db, account)).toEqual({ owed: 28750000000n, held: 28750000000n, payable: 0n });
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "1.00", usdSpent: "0.14" }), "INVALID_STATE");
+    // a 发货并确认收货：a 的 185 元可付，b 的仍压着
+    await orders.markShipped(db, boss, { orderId: a, supplierId, carrier: "YunExpress", trackingNumber: "YT9" });
+    await orders.confirmDelivery(db, buyer, { orderId: a });
+    expect((await settleable(db, account)).payable).toBe(18500000000n);
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "185.01", usdSpent: "25.60" }), "INVALID_STATE");
+    await rejects(settle.record(db, boss, { supplierId, currency: "CNY", amount: "10", usdSpent: "1.40" }), "FORBIDDEN");
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "10" }), "INCOMPLETE");
+    const { batchId } = await settle.record(db, admin, { supplierId, currency: "CNY", amount: "185", usdSpent: "25.70", provider: "bank", reference: "HSBC-0001", note: "first payout" });
+    expect(await settleable(db, account)).toEqual({ owed: 10250000000n, held: 10250000000n, payable: 0n });
+    expect(formatAmount(posted(await readBalance(db, acct.profit)))).toBe("0.00000000");
+    const list = await listSettlements(db);
+    expect(list).toEqual([
+      expect.objectContaining({ batchId, party: `supplier:${supplierId}`, currency: "CNY", amount: "185.00000000", usdSpent: "25.70000000", provider: "bank", reference: "HSBC-0001", note: "first payout", by: "admin:adam" }),
+    ]);
+    // 流水号不进公开事件
+    const { rows } = await db.query<{ public: unknown }>("SELECT public FROM events WHERE type = 'SettlementPaid'");
+    expect(JSON.stringify(rows)).not.toMatch(/HSBC|first payout/);
+    expect((await verifyLog(db)).problems).toEqual([]);
+    void b;
   });
 
   it("lets a buyer's AI place an order but only the buyer confirm delivery", async () => {
