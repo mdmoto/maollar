@@ -74,7 +74,7 @@ export type CarrierQuoter = (req: {
   state?: string | undefined;
   weightKg: string;
   dimsCm?: ParcelDims | undefined;
-}) => Promise<{ route: string; currency: "CNY" | "USD"; cost: string }[]>;
+}) => Promise<{ route: string; currency: "CNY" | "USD"; cost: string; info?: Record<string, string | number> }[]>;
 
 /**
  * 参考运价：物流商的实时报价接口还没接通（没有密钥）或暂时出错时，用它估算平台物流的运费。

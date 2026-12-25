@@ -51,9 +51,23 @@ export function fourPxQuoter(cfg: FourPxConfig): CarrierQuoter {
       const err = json.errors?.[0];
       throw new Error(`4PX: ${[json.msg, err?.error_code, err?.error_msg].filter(Boolean).join(" · ") || "request failed"}`);
     }
-    const data = (typeof json.data === "string" ? JSON.parse(json.data) : json.data) as { logistics_product_code?: string; lump_sum_fee?: number | string }[] | null;
+    const data = (typeof json.data === "string" ? JSON.parse(json.data) : json.data) as ({ logistics_product_code?: string; lump_sum_fee?: number | string } & Record<string, unknown>)[] | null;
     return (data ?? [])
       .filter((d) => d.logistics_product_code && Number(d.lump_sum_fee) > 0)
-      .map((d) => ({ route: String(d.logistics_product_code), currency: "CNY" as const, cost: Number(d.lump_sum_fee).toFixed(2) }));
+      .map((d) => ({ route: String(d.logistics_product_code), currency: "CNY" as const, cost: Number(d.lump_sum_fee).toFixed(2), info: routeInfo(d) }));
   };
+}
+
+/**
+ * 线路的其他信息（名称、时效等），原样保留简单字段，随报价存进缓存（docs/07 B25）。
+ * 4PX 文档没写清时效字段的名字，先全部保留，看到真实返回后再挑出时效显示给买家。
+ */
+function routeInfo(d: Record<string, unknown>) {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (k === "logistics_product_code" || k === "lump_sum_fee") continue;
+    if (typeof v === "number") out[k] = v;
+    else if (typeof v === "string" && v.length <= 120) out[k] = v;
+  }
+  return out;
 }

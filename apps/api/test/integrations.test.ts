@@ -106,13 +106,13 @@ describe("4PX freight quote", () => {
       appSecret: "SECRET",
       fetch: (async (url: string, init: RequestInit) => {
         seen = { url: String(url), body: String(init.body) };
-        return Response.json({ result: "1", data: JSON.stringify([{ logistics_product_code: "PX01", lump_sum_fee: 41.8 }, { logistics_product_code: "PX02", lump_sum_fee: "93.6" }, { logistics_product_code: "BAD", lump_sum_fee: 0 }]) });
+        return Response.json({ result: "1", data: JSON.stringify([{ logistics_product_code: "PX01", lump_sum_fee: 41.8, logistics_product_name: "联邮通挂号" }, { logistics_product_code: "PX02", lump_sum_fee: "93.6" }, { logistics_product_code: "BAD", lump_sum_fee: 0 }]) });
       }) as unknown as typeof fetch,
     });
     const routes = await quote({ carrier: "4px", country: "TH", postalCode: "10110", city: "Bangkok", weightKg: "0.42" });
     expect(routes).toEqual([
-      { route: "PX01", currency: "CNY", cost: "41.80" },
-      { route: "PX02", currency: "CNY", cost: "93.60" },
+      { route: "PX01", currency: "CNY", cost: "41.80", info: { logistics_product_name: "联邮通挂号" } },
+      { route: "PX02", currency: "CNY", cost: "93.60", info: {} },
     ]);
     const u = new URL(seen!.url);
     expect(u.pathname).toBe("/router/api/service");
