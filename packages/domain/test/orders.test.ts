@@ -174,16 +174,24 @@ describe("orders", () => {
     await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "185.01", usdSpent: "25.60" }), "INVALID_STATE");
     await rejects(settle.record(db, boss, { supplierId, currency: "CNY", amount: "10", usdSpent: "1.40" }), "FORBIDDEN");
     await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "10" }), "INCOMPLETE");
-    const { batchId } = await settle.record(db, admin, { supplierId, currency: "CNY", amount: "185", usdSpent: "25.70", provider: "bank", reference: "HSBC-0001", note: "first payout" });
-    expect(await settleable(db, account)).toEqual({ owed: 10250000000n, held: 10250000000n, payable: 0n });
+    // 同时登记两笔 100：应付余额够付两笔，但可付的只有 185，只能成功一笔（可付金额在写入事务里、拿到锁之后才核对）
+    const both = await Promise.allSettled([
+      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0001", note: "first payout" }),
+      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0002" }),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason.code).toBe("INVALID_STATE");
+    const { batchId } = (both.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ batchId: string }>).value;
+    expect(await settleable(db, account)).toEqual({ owed: 18750000000n, held: 10250000000n, payable: 8500000000n });
     expect(formatAmount(posted(await readBalance(db, acct.profit)))).toBe("0.00000000");
     const list = await listSettlements(db);
     expect(list).toEqual([
-      expect.objectContaining({ batchId, party: `supplier:${supplierId}`, currency: "CNY", amount: "185.00000000", usdSpent: "25.70000000", provider: "bank", reference: "HSBC-0001", note: "first payout", by: "admin:adam" }),
+      expect.objectContaining({ batchId, party: `supplier:${supplierId}`, currency: "CNY", amount: "100.00000000", usdSpent: "13.90000000", provider: "bank", by: "admin:adam" }),
     ]);
     // 流水号不进公开事件
     const { rows } = await db.query<{ public: unknown }>("SELECT public FROM events WHERE type = 'SettlementPaid'");
     expect(JSON.stringify(rows)).not.toMatch(/HSBC|first payout/);
+    expect(list[0]!.reference).toMatch(/^HSBC-000[12]$/);
     expect((await verifyLog(db)).problems).toEqual([]);
     void b;
   });

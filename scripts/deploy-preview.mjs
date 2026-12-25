@@ -99,7 +99,15 @@ if (!(await cf(`/r2/buckets/${BUCKET}`)).ok) {
 // 3. Hyperdrive（连 Neon dev 分支）
 const list = await cf("/hyperdrive/configs");
 if (!list.ok) throw new Error(`读取 Hyperdrive 失败：${why(list)}`);
-let hyperdriveId = (list.body.result ?? []).find((c) => c.name === HYPERDRIVE)?.id;
+const existing = (list.body.result ?? []).find((c) => c.name === HYPERDRIVE);
+let hyperdriveId = existing?.id;
+// 关掉 Hyperdrive 的查询缓存：默认会把只读查询缓存约 60 秒，账本、订单状态、可付金额会读到旧值（2026-12-25 结算测试时遇到）
+if (existing && existing.caching?.disabled !== true) {
+  const r = await cf(`/hyperdrive/configs/${existing.id}`, { method: "PATCH", body: JSON.stringify({ caching: { disabled: true } }) });
+  // 关不掉也不中断部署，只提醒（结算的可付金额已改为在写入事务里核对，不依赖这里）
+  if (!r.ok) console.warn(`::warning::关闭 Hyperdrive 缓存失败：${why(r)}`);
+  else console.log(`disabled query caching on Hyperdrive ${HYPERDRIVE}`);
+}
 if (!hyperdriveId) {
   const u = new URL(DATABASE_URL);
   const origin = {
@@ -110,7 +118,7 @@ if (!hyperdriveId) {
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
   };
-  const r = await cf("/hyperdrive/configs", { method: "POST", body: JSON.stringify({ name: HYPERDRIVE, origin }) });
+  const r = await cf("/hyperdrive/configs", { method: "POST", body: JSON.stringify({ name: HYPERDRIVE, origin, caching: { disabled: true } }) });
   if (!r.ok) throw new Error(`建 Hyperdrive 失败：${why(r)}`);
   hyperdriveId = r.body.result.id;
   console.log(`created Hyperdrive ${HYPERDRIVE}`);

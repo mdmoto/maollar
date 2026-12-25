@@ -35,6 +35,11 @@ export type AppendInput = {
    */
   idempotency?: { scope: string; key: string; checked?: boolean };
   occurredAt?: string | Date;
+  /**
+   * 拿到全局序号锁之后、记账之前，在同一事务里执行的业务前置检查（不写入事件，重放时不执行）。
+   * 用于必须读最新数据、且不能被并发写穿的检查，例如结算付款不能超过"已确认收货"的应付。抛错则整笔回滚。
+   */
+  guard?: (tx: Sql) => Promise<void>;
 };
 
 export type CommitResult = { event: StoredEvent; transfers: Transfer[]; duplicate: boolean };
@@ -245,6 +250,7 @@ async function appendInTx(tx: Sql, input: AppendInput, config: KernelConfig): Pr
     );
     if (!s[0]) throw new Error("log_state is not initialised; run packages/db/sql");
     const seq = Number(s[0].next_seq);
+    if (input.guard) await input.guard(tx);
 
     const { rows: v } = await tx.query<{ version: number | string | null }>(
       "SELECT max(stream_version) AS version FROM events WHERE stream_type = $1 AND stream_id = $2",

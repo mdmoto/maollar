@@ -63,14 +63,18 @@ export function settlementCommands(kernel: DomainKernel) {
         throw new DomainError("INCOMPLETE", "usdSpent is required when paying in CNY");
       }
       const account = accountOf(input, input.currency);
-      const s = await settleable(db as Sql, account);
-      if (amount > s.payable) {
-        throw new DomainError("INVALID_STATE", `only ${formatAmount(s.payable)} ${input.currency} can be paid now (owed ${formatAmount(s.owed)}, held for undelivered orders ${formatAmount(s.held)})`, {
-          owed: formatAmount(s.owed),
-          held: formatAmount(s.held),
-          payable: formatAmount(s.payable),
-        });
-      }
+      // 可付金额必须在写入的同一事务里、拿到全局锁之后再查：事务外的读可能是缓存的旧值（Hyperdrive 默认缓存读查询），
+      // 两笔同时登记也可能都通过，把还没确认收货的那部分付出去
+      const guard = async (tx: Sql) => {
+        const s = await settleable(tx, account);
+        if (amount > s.payable) {
+          throw new DomainError("INVALID_STATE", `only ${formatAmount(s.payable)} ${input.currency} can be paid now (owed ${formatAmount(s.owed)}, held for undelivered orders ${formatAmount(s.held)})`, {
+            owed: formatAmount(s.owed),
+            held: formatAmount(s.held),
+            payable: formatAmount(s.payable),
+          });
+        }
+      };
       const batchId = newId("stl");
       const pub = {
         ...("supplierId" in input ? { supplierId: input.supplierId } : { carrier: input.carrier }),
@@ -81,7 +85,7 @@ export function settlementCommands(kernel: DomainKernel) {
         ...(input.provider ? { provider: input.provider } : {}),
       };
       const priv = input.reference || input.note ? { ...(input.reference ? { reference: input.reference } : {}), ...(input.note ? { note: input.note } : {}) } : undefined;
-      const r = await kernel.commit(db, eventInput(actor, SETTLEMENT_STREAM, batchId, 0, "SettlementPaid", pub, { ...opts, private: priv }));
+      const r = await kernel.commit(db, { ...eventInput(actor, SETTLEMENT_STREAM, batchId, 0, "SettlementPaid", pub, { ...opts, private: priv }), guard });
       return { batchId, seq: r.event.seq };
     },
   };
