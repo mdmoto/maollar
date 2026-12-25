@@ -112,7 +112,8 @@ export function cachedQuoter(live: CarrierQuoter, opts: { ttlMs?: number; max?: 
   const cache = new Map<string, { at: number; routes: Awaited<ReturnType<CarrierQuoter>> }>();
   return async (req) => {
     const d = req.dimsCm;
-    const key = [req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
+    // v2：线路带时效字段（info）。改了缓存内容的格式就换前缀，旧记录不再使用（不删除，过期后无人读）
+    const key = ["v2", req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttl) return hit.routes;
     const routes = await live(req);
@@ -131,7 +132,8 @@ export function cachedQuoter(live: CarrierQuoter, opts: { ttlMs?: number; max?: 
 export function dbCachedQuoter(db: Sql, live: CarrierQuoter, ttlHours = 24): CarrierQuoter {
   return async (req) => {
     const d = req.dimsCm;
-    const key = [req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
+    // v2：线路带时效字段（info）。改了缓存内容的格式就换前缀，旧记录不再使用（不删除，过期后无人读）
+    const key = ["v2", req.carrier, req.country, req.postalCode ?? "", req.city ?? "", req.state ?? "", req.weightKg, d ? `${d.length}x${d.width}x${d.height}` : ""].join("|");
     const hit = await db
       .query<{ routes: unknown }>("SELECT routes FROM carrier_quotes WHERE key = $1 AND quoted_at > now() - make_interval(hours => $2::int)", [key, ttlHours])
       .then((r) => r.rows[0])
