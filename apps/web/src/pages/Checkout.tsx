@@ -18,7 +18,7 @@ function rememberedEmail() {
 }
 
 export function Checkout() {
-  const { t, usd, charged, market, explain } = useI18n();
+  const { t, usd, charged, market, explain, lang } = useI18n();
   const { me, loading } = useSession();
   const { items, clear } = useCart();
   const navigate = useNavigate();
@@ -51,7 +51,7 @@ export function Checkout() {
       const r = await command<{ orderId: string }>("orders.place", { items: items.map((i) => ({ skuId: i.skuId, qty: i.qty })), shipTo, ...(shipping.length ? { shipping } : {}) });
       orderId = r.orderId;
       clear();
-      const pay = await command<{ url: string }>("payments.checkout", { orderId });
+      const pay = await command<{ url: string }>("payments.checkout", { orderId, lang });
       window.location.assign(pay.url);
     } catch (err) {
       if (orderId) {

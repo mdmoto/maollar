@@ -1,5 +1,5 @@
 import type { Actor } from "@maollar/core";
-import { anyShippingRule, domainKernel, MARKETS, orderCommands, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
+import { anyShippingRule, autoConfirmAt, autoConfirmDeliveries, domainKernel, MARKETS, orderCommands, pick, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
 import { noticeAgentOrder } from "../auth/notices.js";
 import { applyStripePayment } from "../payments/stripe-payments.js";
@@ -18,6 +18,13 @@ const seqOut = { seq: z.number().int() };
 const orders = (ctx: OpContext) => orderCommands(domainKernel, ctx.services.fx, ctx.services.carriers ?? undefined);
 const key = (ctx: OpContext) => ({ idempotencyKey: ctx.idempotencyKey });
 const parse = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
+/** 付款页上运费那一行的名字 */
+const SHIPPING_WORD: Record<string, { days: string; plain: string }> = {
+  en: { days: "Shipping ({min}–{max} days)", plain: "Shipping" },
+  th: { days: "ค่าส่ง ({min}–{max} วัน)", plain: "ค่าส่ง" },
+  ar: { days: "الشحن ({min}–{max} يومًا)", plain: "الشحن" },
+  zh: { days: "运费（{min}–{max} 天）", plain: "运费" },
+};
 
 // ---------- 运费模板 ----------
 
@@ -188,6 +195,8 @@ function present(order: Record<string, unknown>, contact: unknown, asSupplier: s
     refunds: asSupplier ? [] : parse(order.refunds),
     shipTo: (parse<{ shipTo?: unknown }>(contact)?.shipTo ?? null) as unknown,
     placedAt: new Date(order.placed_at as string).toISOString(),
+    /** 已全部发货、买家还没确认时：系统会在这个时间自动确认收货 */
+    autoConfirmAt: order.status === "shipped" ? (autoConfirmAt({ shipping: shipping as never, shipments: shipments as never })?.toISOString() ?? null) : null,
   };
 }
 
@@ -203,6 +212,7 @@ const orderOut = z.object({
   refunds: z.unknown(),
   shipTo: z.unknown(),
   placedAt: z.string(),
+  autoConfirmAt: z.string().nullable(),
 });
 
 export const ordersGet = defineOperation({
@@ -301,7 +311,7 @@ export const paymentsCheckout = defineOperation({
     en: "Get the payment page for an order. An agent can fetch it, but the buyer pays there in person.",
     zh: "获取订单的付款页面。AI 可以获取，但必须由买家本人在页面上付款。",
   },
-  input: z.object({ orderId: id }),
+  input: z.object({ orderId: id, lang: z.string().max(10).optional().describe("Language for item names on the payment page, e.g. en, th, ar") }),
   output: z.object({ url: z.string(), sessionId: z.string() }),
   async handler(input, ctx) {
     const stripe = ctx.services.stripe;
@@ -312,13 +322,32 @@ export const paymentsCheckout = defineOperation({
     }
     if (order.status !== "placed") throw new ApiError(409, "INVALID_STATE", `order is ${order.status}`);
     const lines = parse<{ skuId: string; unitPriceUsd: string; qty: number }[]>(order.lines);
-    const shipping = parse<{ supplierId: string; priceUsd: string }[]>(order.shipping);
+    const shipping = parse<{ supplierId: string; priceUsd: string; etaDays?: { min: number; max: number } }[]>(order.shipping);
     const { rows } = await ctx.db().query<{ contact: unknown }>("SELECT contact FROM order_contacts WHERE order_id = $1", [input.orderId]);
     const email = parse<{ shipTo?: { email?: string } }>(rows[0]?.contact)?.shipTo?.email;
+    // 付款页上显示商品名和规格（买家的语言），不显示规格编号
+    const lang = (input.lang ?? "en").toLowerCase();
+    const { rows: names } = await ctx.db().query<{ id: string; title: unknown; attributes: unknown }>(
+      "SELECT s.id, p.title, s.attributes FROM skus_view s JOIN products_view p ON p.id = s.product_id WHERE s.id = ANY($1::text[])",
+      [lines.map((l) => l.skuId)],
+    );
+    const nameOf = (skuId: string) => {
+      const r = names.find((n) => n.id === skuId);
+      if (!r) return `MaoMall ${skuId}`;
+      const title = pick(parse<Record<string, string>>(r.title), lang);
+      const option = Object.values(parse<Record<string, unknown>>(r.attributes) ?? {})
+        .filter((v) => typeof v === "string" && v)
+        .join(" / ");
+      return (option ? `${title} — ${option}` : title).slice(0, 250) || `MaoMall ${skuId}`;
+    };
+    const shipWord = SHIPPING_WORD[lang.split("-")[0]!] ?? SHIPPING_WORD.en!;
     return stripe.createCheckout({
       orderId: input.orderId,
-      lines: lines.map((l) => ({ name: `MaoMall ${l.skuId}`, unitPriceUsd: l.unitPriceUsd, qty: l.qty })),
-      shipping: shipping.map((s, i) => ({ name: `Shipping ${i + 1}`, priceUsd: s.priceUsd })),
+      lines: lines.map((l) => ({ name: nameOf(l.skuId), unitPriceUsd: l.unitPriceUsd, qty: l.qty })),
+      shipping: shipping.map((s) => ({
+        name: s.etaDays ? shipWord.days.replace("{min}", String(s.etaDays.min)).replace("{max}", String(s.etaDays.max)) : shipWord.plain,
+        priceUsd: s.priceUsd,
+      })),
       email,
     });
   },
@@ -399,6 +428,28 @@ export const paymentsFailures = defineOperation({
   },
 });
 
+export const ordersAutoConfirm = defineOperation({
+  id: "orders.autoConfirm",
+  kind: "command",
+  idempotency: "none",
+  audience: ["admin"],
+  summary: {
+    en: "Confirm delivery for shipped orders past their latest arrival date plus 7 days (also runs daily). dryRun lists them without confirming; asOf (dryRun only) previews a future time.",
+    zh: "到期自动确认收货（最晚到达日 + 7 天，每天也会自动跑）。dryRun 只列出不确认；asOf（仅 dryRun）预览某个时间点会确认哪些。",
+  },
+  input: z.object({ dryRun: z.boolean().optional(), asOf: z.iso.datetime().optional() }),
+  output: z.object({
+    checked: z.number(),
+    due: z.array(z.object({ orderId: z.string(), dueAt: z.string() })),
+    confirmed: z.array(z.string()),
+    failed: z.array(z.object({ orderId: z.string(), error: z.string() })),
+  }),
+  async handler(input, ctx) {
+    if (input.asOf && !input.dryRun) throw new ApiError(400, "INVALID_INPUT", "asOf is only allowed with dryRun");
+    return autoConfirmDeliveries(ctx.db(), domainKernel, { dryRun: input.dryRun ?? false, ...(input.asOf ? { now: new Date(input.asOf) } : {}) });
+  },
+});
+
 export const COMMERCE_OPERATIONS = [
   catalogShippingEstimate,
   supplierSetShipping,
@@ -415,4 +466,5 @@ export const COMMERCE_OPERATIONS = [
   ordersRefund,
   paymentsReconcile,
   paymentsFailures,
+  ordersAutoConfirm,
 ] as const;

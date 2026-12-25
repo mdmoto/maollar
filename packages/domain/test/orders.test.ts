@@ -5,6 +5,7 @@ import { loadMigrationStatements } from "@maollar/db/migrations";
 import { formatAmount } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  autoConfirmDeliveries,
   domainKernel,
   getOrder,
   orderCommands,
@@ -105,6 +106,39 @@ describe("orders", () => {
     const before = await snapshot();
     await domainKernel.rebuildViews(db);
     expect(await snapshot()).toBe(before);
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("confirms delivery by itself 7 days after the latest arrival date, once", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    const { orderId } = await orders.place(db, buyer, { items: [{ skuId, qty: 2 }], shipTo: address });
+    const s = await getOrder(db, orderId);
+    await domainKernel.commit(db, {
+      streamType: "order",
+      streamId: orderId,
+      expectedVersion: s.version,
+      type: "PaymentCaptured",
+      public: { orderId, buyerRef: "byr_alice", provider: "stripe", amountUsd: "30.09", providerFeeUsd: "1.17", eligibleUsd: "24.40", payables: payablesFor(s.placed!).payables } as never,
+      actor: { kind: "provider", id: "stripe" },
+    });
+    // 付款后、发货前：不会自动确认
+    expect((await autoConfirmDeliveries(db, domainKernel, { now: new Date(Date.now() + 365 * 86_400_000) })).due).toEqual([]);
+    await orders.markShipped(db, boss, { orderId, supplierId, carrier: "YunExpress", trackingNumber: "YT1" });
+    const shippedAt = Date.parse((await db.query<{ shipments: { at: string }[] }>("SELECT shipments FROM orders_view WHERE id = $1", [orderId])).rows[0]!.shipments[0]!.at);
+    // 线路最长 14 天（备货 2 + 运输 12），再加 7 天
+    const dueAt = shippedAt + 21 * 86_400_000;
+    expect((await autoConfirmDeliveries(db, domainKernel, { now: new Date(dueAt - 60_000) })).due).toEqual([]);
+    const preview = await autoConfirmDeliveries(db, domainKernel, { now: new Date(dueAt), dryRun: true });
+    expect(preview).toMatchObject({ due: [{ orderId, dueAt: new Date(dueAt).toISOString() }], confirmed: [] });
+    expect((await getOrder(db, orderId)).status).toBe("shipped");
+    const run = await autoConfirmDeliveries(db, domainKernel, { now: new Date(dueAt) });
+    expect(run).toMatchObject({ confirmed: [orderId], failed: [] });
+    expect((await getOrder(db, orderId)).status).toBe("delivered");
+    expect(formatAmount(posted(await readBalance(db, acct.available("byr_alice"))))).not.toBe("0.00000000");
+    const { rows } = await db.query<{ actor: { kind: string } }>("SELECT actor FROM events WHERE type = 'DeliveryConfirmed'");
+    expect(rows.map((r) => (typeof r.actor === "string" ? JSON.parse(r.actor) : r.actor).kind)).toEqual(["system"]);
+    // 再跑一次：没有可确认的
+    expect(await autoConfirmDeliveries(db, domainKernel, { now: new Date(dueAt + 86_400_000) })).toMatchObject({ due: [], confirmed: [] });
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 

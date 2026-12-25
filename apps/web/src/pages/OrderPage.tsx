@@ -71,7 +71,7 @@ export function OrderPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await command<{ url: string }>("payments.checkout", { orderId });
+      const r = await command<{ url: string }>("payments.checkout", { orderId, lang });
       window.location.assign(r.url);
     } catch (e) {
       if (e instanceof ApiError && e.code === "PAYMENTS_UNAVAILABLE") setPaymentsOff(true);
@@ -201,6 +201,7 @@ export function OrderPage() {
                   {t("order.received")}
                 </button>
                 <p className="xs muted">{t("order.receivedNote")}</p>
+                {o.autoConfirmAt && <p className="xs muted">{t("order.autoConfirm", { date: date(o.autoConfirmAt) })}</p>}
               </>
             )}
           </div>

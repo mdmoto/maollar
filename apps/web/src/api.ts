@@ -136,6 +136,8 @@ export type Order = {
   refunds: { amountUsd: string }[];
   shipTo: Address | null;
   placedAt: string;
+  /** 已发货、未确认时，系统自动确认收货的时间 */
+  autoConfirmAt?: string | null;
 };
 
 // ---------- 账户安全与兑换（docs/06 §13） ----------

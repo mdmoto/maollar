@@ -285,6 +285,60 @@ export function payablesFor(placed: z.infer<(typeof orderEvents)["OrderPlaced"]>
   };
 }
 
+/** 自动确认收货：最晚到达日之后再等几天（负责人 2026-12-25 定为 7 天） */
+export const AUTO_CONFIRM_GRACE_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/**
+ * 什么时候自动确认收货：最后一个商家发货的时间 + 选中线路的最长天数 + 7 天。
+ * 从发货日起算（线路天数里含了备货天数，对买家略宽松）；没有全部发货时返回 null。
+ */
+export function autoConfirmAt(order: { shipping: { supplierId: string; etaDays?: { max: number } }[]; shipments: { supplierId: string; at?: string }[] }): Date | null {
+  if (!order.shipping.length || !order.shipping.every((s) => order.shipments.some((x) => x.supplierId === s.supplierId))) return null;
+  const lastShip = Math.max(...order.shipments.map((x) => (x.at ? Date.parse(x.at) : NaN)));
+  if (!Number.isFinite(lastShip)) return null;
+  const etaMax = Math.max(...order.shipping.map((s) => s.etaDays?.max ?? 0));
+  return new Date(lastShip + (etaMax + AUTO_CONFIRM_GRACE_DAYS) * DAY_MS);
+}
+
+/**
+ * 每日任务：到期仍未确认的已发货订单，由系统确认收货（释放 Maocoin、开始结算）。
+ * dryRun 只列出，不提交；asOf 只在 dryRun 时可用，用来预览某个时间点会确认哪些。
+ */
+export async function autoConfirmDeliveries(
+  db: Db,
+  kernel: DomainKernel,
+  opts: { now?: Date; dryRun?: boolean; limit?: number } = {},
+): Promise<{ checked: number; due: { orderId: string; dueAt: string }[]; confirmed: string[]; failed: { orderId: string; error: string }[] }> {
+  const now = opts.now ?? new Date();
+  const { rows } = await db.query<{ id: string; shipping: unknown; shipments: unknown }>(
+    "SELECT id, shipping, shipments FROM orders_view WHERE status = 'shipped' ORDER BY updated_seq LIMIT $1",
+    [opts.limit ?? 500],
+  );
+  const parse = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
+  const due: { orderId: string; dueAt: string }[] = [];
+  for (const r of rows) {
+    const at = autoConfirmAt({ shipping: parse(r.shipping), shipments: parse(r.shipments) });
+    if (at && at.getTime() <= now.getTime()) due.push({ orderId: r.id, dueAt: at.toISOString() });
+  }
+  const confirmed: string[] = [];
+  const failed: { orderId: string; error: string }[] = [];
+  if (!opts.dryRun) {
+    const actor: Actor = { kind: "system", id: "auto-confirm-delivery" };
+    for (const d of due) {
+      try {
+        const s = await getOrder(db as Sql, d.orderId);
+        if (s.status !== "shipped") continue;
+        await kernel.commit(db, eventInput(actor, ORDER_STREAM, d.orderId, s.version, "DeliveryConfirmed", { orderId: d.orderId }, { idempotencyKey: `auto-confirm:${d.orderId}` }));
+        confirmed.push(d.orderId);
+      } catch (e) {
+        failed.push({ orderId: d.orderId, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
+  return { checked: rows.length, due, confirmed, failed };
+}
+
 export function orderCommands(kernel: DomainKernel, fx: FxProvider, carriers?: CarrierQuoter) {
   return {
     quote: (db: Sql, input: { items: { skuId: string; qty: number }[]; market: Market; postalCode?: string | undefined; shipping?: { supplierId: string; route: string }[] | undefined }) =>

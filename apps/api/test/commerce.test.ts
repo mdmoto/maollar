@@ -110,6 +110,9 @@ describe("buying end to end", () => {
     expect(form.get("line_items[0][price_data][unit_amount]")).toBe("1220");
     expect(form.get("line_items[0][quantity]")).toBe("2");
     expect(form.get("line_items[1][price_data][unit_amount]")).toBe("569");
+    // 付款页显示商品名（不是规格编号）和运费天数
+    expect(form.get("line_items[0][price_data][product_data][name]")).not.toMatch(/sku_/);
+    expect(form.get("line_items[1][price_data][product_data][name]")).toBe("Shipping (9–14 days)");
     expect(form.get("metadata[orderId]")).toBe(orderId);
     expect(form.get("success_url")).toBe(`https://shop.test/o/${orderId}?paid=1`);
 

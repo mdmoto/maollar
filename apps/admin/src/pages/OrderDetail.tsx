@@ -28,6 +28,7 @@ type Order = {
   refunds: { amountUsd: string; toBuyerUsd?: string; liability?: string; seq?: number }[];
   shipTo: { name: string; line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string; phone?: string; email?: string } | null;
   placedAt: string;
+  autoConfirmAt?: string | null;
 };
 
 function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>; supplierName(id: string): string }) {
@@ -144,6 +145,7 @@ export function OrderDetail() {
           </h1>
           <p className="muted">
             {when(o.placedAt)} · 发往{MARKET[o.market] ?? o.market} · <Tag map={ORDER_STATUS} value={o.status} />
+            {o.autoConfirmAt && <> · 买家未确认的话 {when(o.autoConfirmAt)} 自动确认收货</>}
           </p>
         </div>
       </div>

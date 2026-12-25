@@ -1,5 +1,5 @@
 import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
-import { cachedQuoter, domainKernel, repriceAll, warmShippingQuotes, withReferenceRates } from "@maollar/domain";
+import { autoConfirmDeliveries, cachedQuoter, domainKernel, repriceAll, warmShippingQuotes, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
@@ -207,6 +207,8 @@ export default {
     ctx.waitUntil(
       repriceAll(db(e), domainKernel, fxFor(e), { kind: "system", id: "daily-reprice" })
         .then((r) => console.log(JSON.stringify({ job: "daily-reprice", ...r })))
+        .then(() => autoConfirmDeliveries(db(e), domainKernel))
+        .then((r) => console.log(JSON.stringify({ job: "auto-confirm-delivery", checked: r.checked, confirmed: r.confirmed.length, failed: r.failed })))
         .then(() => cleanupOAuth(db(e)))
         .then((r) => console.log(JSON.stringify({ job: "oauth-cleanup", ...r })))
         .then(async () => {
