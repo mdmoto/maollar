@@ -114,9 +114,12 @@ describe("route transit days from the carrier", () => {
     ]);
     expect(out.map((o) => [o.route, o.tier])).toEqual([
       ["A", "economy"],
-      ["C", "standard"],
+      ["B", "standard"], // 只贵 0.30 就快 8 天，比 C 划算
       ["E", "express"],
     ]);
     expect(deliveryChoices([q("ONLY", "5.00", 7, 9)]).map((o) => o.tier)).toEqual(["economy"]);
+    // 预览环境的真实情况：只贵 0.30 美元就快 10 天的线路必须列出来，而不是贵 3 美元的
+    const seattle = deliveryChoices([q("S5110", "7.75", 10, 22), q("S5067", "8.05", 9, 14), q("S5063", "10.75", 7, 11), q("S5046", "31.55", 5, 9)]);
+    expect(seattle.map((o) => o.route)).toEqual(["S5110", "S5067", "S5046"]);
   });
 });

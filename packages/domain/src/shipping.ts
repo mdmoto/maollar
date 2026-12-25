@@ -331,7 +331,7 @@ export type DeliveryOption = { route: string; tier: DeliveryTier; priceUsd: stri
 
 /**
  * 给买家选的线路：从便宜到贵，只留"更贵就必须更快"的线路（又贵又不快的去掉），
- * 最多三条（最便宜、最快、中间一条）。只有一条时不用选。
+ * 最多三条（最便宜、最快、中间一条性价比最高的）。只有一条时不用选。
  */
 export function deliveryChoices(quotes: ShippingQuote[]): DeliveryOption[] {
   const sorted = [...quotes].sort((a, b) => {
@@ -343,7 +343,20 @@ export function deliveryChoices(quotes: ShippingQuote[]): DeliveryOption[] {
     const last = kept[kept.length - 1];
     if (!last || q.etaDays.max < last.etaDays.max || (q.etaDays.max === last.etaDays.max && q.etaDays.min < last.etaDays.min)) kept.push(q);
   }
-  const picked = kept.length <= 3 ? kept : [kept[0]!, kept[Math.floor((kept.length - 1) / 2)]!, kept[kept.length - 1]!];
+  // 超过三条时，中间那条选"每多花 1 美元省下最多天数"的（多花的钱加 0.50 美元，避免几乎同价时除以零）
+  let picked = kept;
+  if (kept.length > 3) {
+    const base = kept[0]!;
+    const cushion = parseAmount("0.50");
+    const score = (q: ShippingQuote) => ({ days: BigInt(base.etaDays.max - q.etaDays.max), cost: parseAmount(q.priceUsd) - parseAmount(base.priceUsd) + cushion });
+    let mid = kept[1]!;
+    for (const q of kept.slice(2, -1)) {
+      const a = score(q);
+      const b = score(mid);
+      if (a.days * b.cost > b.days * a.cost) mid = q;
+    }
+    picked = [base, mid, kept[kept.length - 1]!];
+  }
   return picked.map((q, i) => ({
     route: q.route,
     tier: i === 0 ? "economy" : i === picked.length - 1 ? "express" : "standard",
