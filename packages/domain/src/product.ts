@@ -457,7 +457,8 @@ export function productCommands(kernel: DomainKernel, fx: FxProvider) {
       const supplier = await getSupplier(db, input.supplierId);
       if (supplier.status === "invited") throw new DomainError("INVALID_STATE", "supplier has not joined yet");
       const productId = input.productId ?? newId("prd");
-      const s = evolveProduct(await loadStream(db, PRODUCT_STREAM, productId));
+      // 新生成的编号不可能已有记录：不用去读
+      const s = evolveProduct(input.productId ? await loadStream(db, PRODUCT_STREAM, productId) : []);
       if (s.status !== "none") throw new DomainError("ALREADY_EXISTS", `product ${productId} exists`);
       const r = await kernel.commit(db, eventInput(actor, PRODUCT_STREAM, productId, 0, "ProductDrafted", { ...input, productId }, opts));
       return { productId, seq: r.event.seq };

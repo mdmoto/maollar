@@ -160,8 +160,9 @@ export type Session = { actor: Actor; email: string | null; accountId: string; t
 
 export async function resolveSession(db: Db, cfg: AuthConfig, token: string, now = new Date()): Promise<Session> {
   const tokenHash = await sha256Hex(token);
-  const { rows } = await db.query<{ account_id: string; expires_at: string; revoked_at: string | null }>(
-    "SELECT account_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1",
+  // 会话和账号邮箱一次查出（每个登录后的请求都要走这里）
+  const { rows } = await db.query<{ account_id: string; expires_at: string; revoked_at: string | null; account_exists: string | null; email: string | null }>(
+    "SELECT s.account_id, s.expires_at, s.revoked_at, a.id AS account_exists, a.email FROM sessions s LEFT JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
     [tokenHash],
   );
   const s = rows[0];
@@ -172,9 +173,8 @@ export async function resolveSession(db: Db, cfg: AuthConfig, token: string, now
     email = Object.entries(cfg.admins).find(([, id]) => id === principalId)?.[0] ?? null;
     if (!email) throw new ApiError(401, "INVALID_SESSION", "admin no longer configured");
   } else {
-    const { rows: acc } = await db.query<{ email: string }>("SELECT email FROM accounts WHERE id = $1", [s.account_id]);
-    if (!acc[0]) throw new ApiError(401, "INVALID_SESSION", "account no longer exists");
-    email = acc[0].email;
+    if (s.account_exists === null) throw new ApiError(401, "INVALID_SESSION", "account no longer exists");
+    email = s.email;
   }
   return { actor: { kind: kind as Actor["kind"], id: principalId }, email, accountId: s.account_id, tokenHash };
 }

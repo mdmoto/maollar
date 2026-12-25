@@ -119,7 +119,8 @@ export function clean<T extends Record<string, unknown>>(o: T): { [key: string]:
 
 export const contentHash = (content: Json) => sha256Hex(canonicalJson(content));
 
-export type CommandOptions = { idempotencyKey?: string | null };
+/** idempotencyChecked：调用方刚在事务外查过这个键、确认还没用过（见接口层 once），内核不必再查 */
+export type CommandOptions = { idempotencyKey?: string | null; idempotencyChecked?: boolean };
 
 export function eventInput(
   actor: Actor,
@@ -138,6 +139,8 @@ export function eventInput(
     public: clean(pub),
     private: opts.private ? clean(opts.private) : undefined,
     actor,
-    idempotency: opts.idempotencyKey ? { scope: `${actor.kind}:${actor.id}`, key: opts.idempotencyKey } : undefined,
+    idempotency: opts.idempotencyKey
+      ? { scope: `${actor.kind}:${actor.id}`, key: opts.idempotencyKey, ...(opts.idempotencyChecked ? { checked: true } : {}) }
+      : undefined,
   }) as unknown as AppendInput;
 }

@@ -29,7 +29,11 @@ export type AppendInput = {
   actor: Actor;
   causationId?: string;
   correlationId?: string;
-  idempotency?: { scope: string; key: string };
+  /**
+   * checked：调用方已在事务外查过这个幂等键（没有记录才会走到这里），内核就不再查一遍；
+   * 并发撞上同一个键时由唯一索引 events_idempotency 拦下，报 CONCURRENCY_CONFLICT，调用方重试即拿到第一次的结果
+   */
+  idempotency?: { scope: string; key: string; checked?: boolean };
   occurredAt?: string | Date;
 };
 
@@ -220,7 +224,7 @@ async function appendInTx(tx: Sql, input: AppendInput, config: KernelConfig): Pr
   }
 
   {
-    if (input.idempotency) {
+    if (input.idempotency && !input.idempotency.checked) {
       const { rows } = await tx.query(
         "SELECT * FROM events WHERE idempotency_scope = $1 AND idempotency_key = $2",
         [input.idempotency.scope, input.idempotency.key],

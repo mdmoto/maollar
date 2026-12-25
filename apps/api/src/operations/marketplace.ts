@@ -52,7 +52,7 @@ async function once<T extends object>(ctx: OpContext, run: (opts: CommandOptions
       return { ...ids, seq: Number(hit.seq), replayed: true } as unknown as T;
     }
   }
-  return run({ idempotencyKey: key });
+  return run({ idempotencyKey: key, idempotencyChecked: Boolean(key) });
 }
 
 const suppliers = () => supplierCommands(domainKernel);

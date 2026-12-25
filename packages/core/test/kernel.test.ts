@@ -89,6 +89,14 @@ describe("event store", () => {
     expect(first.event.seq).toBe(0);
   });
 
+  it("still refuses a reused key when the caller says it already checked it", async () => {
+    const body = { buyerRef: "b1", provider: "stripe", amountUsd: "11.77", providerFeeUsd: "0.40", eligibleUsd: "11.77", payables: [{ supplierId: "s1", amountUsd: "10.00" }] };
+    await commit(db, order("o3", 0, "PaymentCaptured", body, "evt_3"));
+    // 调用方以为没人用过这个键（并发时可能发生）：内核不再查，但唯一索引仍然拦下，不会记第二次
+    const dup = { ...order("o4", 0, "PaymentCaptured", body), idempotency: { scope: "stripe", key: "evt_3", checked: true } };
+    await expectCode(commit(db, dup), "CONCURRENCY_CONFLICT");
+  });
+
   it("forbids rewriting history at the database level", async () => {
     await commit(db, capture("o1", "11.77"));
     await expect(db.query("UPDATE events SET type = 'X'")).rejects.toThrow(/APPEND_ONLY/);
