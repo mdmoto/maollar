@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from "react-router";
-import { query } from "../api";
+import { command, explain, query } from "../api";
 import { MARKET, ORDER_STATUS } from "../labels";
 import { Tag, useLoad, usd, when } from "../util";
 
@@ -13,6 +13,14 @@ const TABS: [string | undefined, string][] = [
   ["refunded", "已退款"],
   ["cancelled", "已取消"],
 ];
+
+/** 付款提醒的类型 */
+const ALERT: Record<string, string> = {
+  AUTO_REFUNDED: "重复付款，已自动退回",
+  DUPLICATE_PAYMENT: "重复付款，自动退回失败",
+  REFUND_MISMATCH: "退款与 Stripe 不符",
+  REFUND_RECONCILE_FAILED: "退款对账失败",
+};
 
 export function Orders() {
   const [params, setParams] = useSearchParams();
@@ -37,12 +45,30 @@ export function Orders() {
       </div>
       {failures.data?.items.length ? (
         <div className="panel warn" role="alert">
-          <h3>付款没能入账（{failures.data.items.length}）</h3>
-          <p className="xs muted">支付渠道说已付款，但没能记进账本。打开订单，用"向 Stripe 核对付款"重新入账，或按原因处理。</p>
+          <h3>付款提醒（{failures.data.items.length}）</h3>
+          <p className="xs muted">
+            没能入账的付款：打开订单，用"向 Stripe 核对付款"重新入账。重复付款系统已自动整笔退回，看过点"知道了"。退款和 Stripe 对不上的，每天对账时会自动补退少退的部分；退多了的要到 Stripe 后台核对。
+          </p>
           <ul className="list">
             {failures.data.items.map((f) => (
               <li key={f.paymentRef}>
-                {f.orderId ? <a href={`/orders/${f.orderId}`}>{f.orderId}</a> : <code>{f.paymentRef}</code>} · {f.code} · {f.message} · 第 {f.attempts} 次 · {when(f.lastAt)}
+                <strong>{ALERT[f.code] ?? f.code}</strong> · {f.orderId ? <a href={`/orders/${f.orderId}`}>{f.orderId}</a> : <code>{f.paymentRef}</code>} · {f.message} · 第 {f.attempts} 次 · {when(f.lastAt)}
+                {f.code === "AUTO_REFUNDED" && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="small quiet"
+                      onClick={() =>
+                        void command("payments.dismiss", { paymentRef: f.paymentRef })
+                          .then(() => failures.reload())
+                          .catch((e) => window.alert(explain(e)))
+                      }
+                    >
+                      知道了
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>

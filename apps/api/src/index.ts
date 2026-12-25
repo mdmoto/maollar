@@ -2,6 +2,8 @@ import { fromPostgresJs, POSTGRES_JS_OPTIONS } from "@maollar/core";
 import { autoConfirmDeliveries, cachedQuoter, domainKernel, repriceAll, warmShippingQuotes, withReferenceRates } from "@maollar/domain";
 import postgres from "postgres";
 import { createApp } from "./app.js";
+import { adminNotifier } from "./payments/notify.js";
+import { reconcileRefunds } from "./payments/stripe-payments.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
 import { cleanupOAuth } from "./auth/oauth.js";
 import { r2Store } from "./files/store.js";
@@ -207,19 +209,34 @@ export default {
   /** 每日定时任务（wrangler.toml [triggers]）：按最新汇率和档位重算售价，只影响新订单 */
   async scheduled(_event: unknown, env: Env, ctx: Ctx) {
     const e: WithSql = { ...env };
+    // 每个任务单独捕获错误：一个失败不影响后面的任务
+    const job = async (name: string, run: () => Promise<unknown>) => {
+      try {
+        const r = await run();
+        if (r !== undefined) console.log(JSON.stringify({ job: name, ...(r as object) }));
+      } catch (err) {
+        console.error(JSON.stringify({ job: name, error: (err as Error).message }));
+      }
+    };
     ctx.waitUntil(
-      repriceAll(db(e), domainKernel, fxFor(e), { kind: "system", id: "daily-reprice" })
-        .then((r) => console.log(JSON.stringify({ job: "daily-reprice", ...r })))
-        .then(() => autoConfirmDeliveries(db(e), domainKernel))
-        .then((r) => console.log(JSON.stringify({ job: "auto-confirm-delivery", checked: r.checked, confirmed: r.confirmed.length, failed: r.failed })))
-        .then(() => cleanupOAuth(db(e)))
-        .then((r) => console.log(JSON.stringify({ job: "oauth-cleanup", ...r })))
-        .then(async () => {
+      (async () => {
+        await job("daily-reprice", () => repriceAll(db(e), domainKernel, fxFor(e), { kind: "system", id: "daily-reprice" }));
+        await job("auto-confirm-delivery", async () => {
+          const r = await autoConfirmDeliveries(db(e), domainKernel);
+          return { checked: r.checked, confirmed: r.confirmed.length, failed: r.failed };
+        });
+        await job("refund-reconcile", async () => {
+          const s = services(e);
+          if (!s.stripe) return undefined;
+          return reconcileRefunds(db(e), s.stripe, { notify: adminNotifier(s) });
+        });
+        await job("oauth-cleanup", () => cleanupOAuth(db(e)));
+        await job("warm-shipping-quotes", async () => {
           const carriers = carriersFor(e);
-          if (!carriers) return;
-          const r = await warmShippingQuotes(db(e), fxFor(e), carriers, { deadline: Date.now() + 10 * 60_000 });
-          console.log(JSON.stringify({ job: "warm-shipping-quotes", ...r }));
-        })
+          if (!carriers) return undefined;
+          return warmShippingQuotes(db(e), fxFor(e), carriers, { deadline: Date.now() + 10 * 60_000 });
+        });
+      })()
         .finally(() => e[SQL]?.end({ timeout: 5 })),
     );
   },

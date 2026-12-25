@@ -137,6 +137,16 @@ export function stripeClient(cfg: StripeConfig) {
       return found.data[0]?.id ?? null;
     },
 
+    /** 整笔退回（重复付款等不入账的付款，docs/07 B19） */
+    async refundAll(paymentIntentId: string, idempotencyKey: string) {
+      const r = await call<{ id: string; status: string; amount: number }>("POST", "/refunds", { payment_intent: paymentIntentId, "metadata[reason]": "maollar_unapplied_payment" }, idempotencyKey);
+      return { refundId: r.id, status: r.status, amountCents: r.amount };
+    },
+    /** 这笔付款在 Stripe 已退（含处理中）的总额，单位：美分（对账用，docs/07 B18） */
+    async refundedCents(paymentIntentId: string) {
+      const r = await call<{ data: { amount: number; status: string }[]; has_more: boolean }>("GET", `/refunds?payment_intent=${encodeURIComponent(paymentIntentId)}&limit=100`);
+      return r.data.filter((x) => x.status === "succeeded" || x.status === "pending" || x.status === "requires_action").reduce((n, x) => n + x.amount, 0);
+    },
     async refund(paymentIntentId: string, amountUsd: string, idempotencyKey: string) {
       const r = await call<{ id: string; status: string }>("POST", "/refunds", { payment_intent: paymentIntentId, amount: toCents(amountUsd) }, idempotencyKey);
       return { refundId: r.id, status: r.status };

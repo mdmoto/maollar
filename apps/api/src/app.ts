@@ -15,6 +15,7 @@ import {
   startAuthorization,
 } from "./auth/oauth.js";
 import { handleMcp } from "./protocol/mcp.js";
+import { adminNotifier } from "./payments/notify.js";
 import { applyStripePayment } from "./payments/stripe-payments.js";
 import { openApiDocument } from "./protocol/openapi.js";
 import { ApiError, toErrorBody, type Caller, type OpContext, type Operation, type Services } from "./protocol/registry.js";
@@ -240,7 +241,7 @@ export function createApp(deps: AppDeps) {
     if (event.type === "checkout.session.completed" && obj.payment_status === "paid") paymentIntentId = String(obj.payment_intent);
     if (event.type === "payment_intent.succeeded") paymentIntentId = String(obj.id);
     if (!paymentIntentId) return c.json({ received: true, ignored: event.type });
-    const r = await applyStripePayment(x.db(), stripe, paymentIntentId, { id: event.id, type: event.type });
+    const r = await applyStripePayment(x.db(), stripe, paymentIntentId, { id: event.id, type: event.type }, adminNotifier(x.services));
     if (r.ok) return c.json({ received: true, ...r });
     return c.json({ error: { code: r.code, message: r.message } }, r.retry ? 500 : 200);
   });

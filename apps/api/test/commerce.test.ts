@@ -15,21 +15,38 @@ let app: ReturnType<typeof createApp>;
 let stripeCalls: { url: string; body: string }[];
 let paidCents = 3009;
 
+/** Stripe 上每笔付款已退的金额（美分）；failRefunds 为 true 时退款请求失败 */
+let refundsAt: Record<string, number[]>;
+let failRefunds = false;
 const stripeFetch = (async (url: string | URL | Request, init: RequestInit = {}) => {
   const u = String(url);
   stripeCalls.push({ url: u, body: String(init.body ?? "") });
   if (u.endsWith("/checkout/sessions")) return Response.json({ id: "cs_1", url: "https://checkout.stripe.com/c/pay/cs_1" });
-  if (u.includes("/payment_intents/pi_1")) {
+  const pi = /\/payment_intents\/(pi_\w+)/.exec(u)?.[1];
+  if (pi) {
     const orderId = (globalThis as any).__orderId;
-    return Response.json({ id: "pi_1", metadata: { orderId }, latest_charge: { id: "ch_1", balance_transaction: { amount: paidCents, fee: 117, currency: "usd", exchange_rate: null } } });
+    return Response.json({ id: pi, metadata: { orderId }, latest_charge: { id: `ch_${pi}`, balance_transaction: { amount: paidCents, fee: 117, currency: "usd", exchange_rate: null } } });
   }
-  if (u.endsWith("/refunds")) return Response.json({ id: "re_1", status: "succeeded" });
+  if (u.includes("/refunds?")) {
+    const of = new URL(u).searchParams.get("payment_intent")!;
+    return Response.json({ data: (refundsAt[of] ?? []).map((amount) => ({ amount, status: "succeeded" })), has_more: false });
+  }
+  if (u.endsWith("/refunds")) {
+    if (failRefunds) return Response.json({ error: { message: "Stripe is down", code: "api_error" } }, { status: 500 });
+    const f = new URLSearchParams(String(init.body ?? ""));
+    const of = f.get("payment_intent")!;
+    const amount = f.get("amount") ? Number(f.get("amount")) : paidCents;
+    (refundsAt[of] ??= []).push(amount);
+    return Response.json({ id: `re_${Object.values(refundsAt).flat().length}`, status: "succeeded", amount });
+  }
   return Response.json({ error: { message: "unexpected" } }, { status: 400 });
 }) as typeof fetch;
 
 beforeEach(async () => {
   db = await testDb();
   stripeCalls = [];
+  refundsAt = {};
+  failRefunds = false;
   const stripe = stripeClient({ secretKey: "sk_test", webhookSecret: WHSEC, successUrl: "https://shop.test/o/{orderId}?paid=1", cancelUrl: "https://shop.test/o/{orderId}", fetch: stripeFetch });
   const services = testServices([], undefined, undefined, stripe);
   app = createApp({
@@ -160,6 +177,53 @@ describe("buying end to end", () => {
     expect((await call(admin, "admin.products", { status: "approved" }, "GET")).body.items).toHaveLength(1);
     expect((await call(alice, "admin.overview", {}, "GET")).status).toBe(403);
 
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("refunds a second payment for an already-paid order in full, and reconciles refunds with Stripe", async () => {
+    const { supplierId, skuId } = await listed();
+    await shippingCommands(domainKernel).declare(db, { kind: "supplier", id: supplierId }, { supplierId, market: "US", rule: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 2, transitDaysMin: 7, transitDaysMax: 12 } });
+    const { orderId } = (await call(alice, "orders.place", { items: [{ skuId, qty: 2 }], shipTo: address })).body;
+    (globalThis as any).__orderId = orderId;
+    await webhook({ id: "evt_1", type: "payment_intent.succeeded", data: { object: { id: "pi_1" } } });
+
+    // 同一订单又付了一次（比如开了两个付款页）：不入账，整笔退回，后台有提醒
+    const dup = await webhook({ id: "evt_2", type: "payment_intent.succeeded", data: { object: { id: "pi_2" } } });
+    expect(dup.status).toBe(200);
+    expect(refundsAt.pi_2).toEqual([paidCents]);
+    expect(new URLSearchParams(stripeCalls.at(-1)!.body).get("amount")).toBeNull();
+    expect((await db.query("SELECT * FROM events WHERE type = 'PaymentCaptured'")).rows).toHaveLength(1);
+    const alerts = (await call(admin, "payments.failures", {}, "GET")).body.items;
+    expect(alerts).toEqual([expect.objectContaining({ paymentRef: "pi_2", orderId, code: "AUTO_REFUNDED" })]);
+    // 同一通知再来一次（Stripe 三天内会重发，幂等键 24 小时就失效）：不再发退款请求
+    await webhook({ id: "evt_3", type: "payment_intent.succeeded", data: { object: { id: "pi_2" } } });
+    expect(stripeCalls.filter((c) => c.url.endsWith("/refunds")).length).toBe(1);
+    expect(refundsAt.pi_2).toEqual([paidCents]);
+    expect((await call(admin, "payments.dismiss", { paymentRef: "pi_2" })).status).toBe(200);
+    expect((await call(admin, "payments.failures", {}, "GET")).body.items).toEqual([]);
+    // 看过并标掉之后再来一次通知：同样不会再退
+    await webhook({ id: "evt_4", type: "payment_intent.succeeded", data: { object: { id: "pi_2" } } });
+    expect(refundsAt.pi_2).toEqual([paidCents]);
+
+    // 退款记了账但 Stripe 失败：对账任务补退差额，重跑不会多退
+    failRefunds = true;
+    const refund = await call(admin, "orders.refund", { orderId, amountUsd: "10.00", liability: "platform" });
+    expect(refund.body.error.code).toBe("PROVIDER_REFUND_FAILED");
+    failRefunds = false;
+    expect((await call(admin, "payments.reconcileRefunds", { dryRun: true })).body.items).toEqual([expect.objectContaining({ orderId, ledgerCents: 1000, stripeCents: 0, action: "would_refund" })]);
+    expect(refundsAt.pi_1).toBeUndefined();
+    const fixed = await call(admin, "payments.reconcileRefunds", {});
+    expect(fixed.body.items).toEqual([expect.objectContaining({ orderId, action: "refunded" })]);
+    expect(refundsAt.pi_1).toEqual([1000]);
+    expect((await call(admin, "payments.reconcileRefunds", {})).body.items).toEqual([]);
+    expect(refundsAt.pi_1).toEqual([1000]);
+
+    // Stripe 上退得比账本多（比如在 Stripe 后台手动退过）：只提醒，不自动处理，也不能直接标掉
+    refundsAt.pi_1!.push(500);
+    expect((await call(admin, "payments.reconcileRefunds", {})).body.items).toEqual([expect.objectContaining({ orderId, action: "over" })]);
+    expect((await call(admin, "payments.failures", {}, "GET")).body.items).toEqual([expect.objectContaining({ paymentRef: `refund:${orderId}`, code: "REFUND_MISMATCH" })]);
+    expect((await call(admin, "payments.dismiss", { paymentRef: `refund:${orderId}` })).body.error.code).toBe("INVALID_STATE");
+    expect(refundsAt.pi_1).toEqual([1000, 500]);
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 

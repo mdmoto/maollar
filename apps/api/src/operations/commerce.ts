@@ -2,7 +2,8 @@ import type { Actor } from "@maollar/core";
 import { anyShippingRule, autoConfirmAt, autoConfirmDeliveries, domainKernel, MARKETS, orderCommands, pick, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
 import { noticeAgentOrder } from "../auth/notices.js";
-import { applyStripePayment } from "../payments/stripe-payments.js";
+import { adminNotifier } from "../payments/notify.js";
+import { applyStripePayment, dismissFailure, reconcileRefunds } from "../payments/stripe-payments.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
 
 /**
@@ -404,7 +405,7 @@ export const paymentsReconcile = defineOperation({
     if (order.status !== "placed") return { found: true, recorded: false, paymentRef: null, code: "INVALID_STATE", message: `order is ${order.status}` };
     const pi = await stripe.findOrderPayment(input.orderId);
     if (!pi) return { found: false, recorded: false, paymentRef: null };
-    const r = await applyStripePayment(ctx.db(), stripe, pi);
+    const r = await applyStripePayment(ctx.db(), stripe, pi, undefined, adminNotifier(ctx.services));
     return r.ok ? { found: true, recorded: true, paymentRef: pi } : { found: true, recorded: false, paymentRef: pi, code: r.code, message: r.message };
   },
 });
@@ -413,7 +414,10 @@ export const paymentsFailures = defineOperation({
   id: "payments.failures",
   kind: "query",
   audience: ["admin"],
-  summary: { en: "Payment notifications that could not be recorded and are not resolved yet.", zh: "没能入账、还没解决的付款通知。" },
+  summary: {
+    en: "Open payment alerts: notifications that could not be recorded, duplicate payments refunded automatically, refunds that do not match Stripe.",
+    zh: "未处理的付款提醒：没能入账的付款通知、自动退回的重复付款、和 Stripe 对不上的退款。",
+  },
   input: z.object({}),
   output: z.object({
     items: z.array(z.object({ paymentRef: z.string(), orderId: z.string().nullable(), code: z.string(), message: z.string(), attempts: z.number().int(), firstAt: z.string(), lastAt: z.string() })),
@@ -425,6 +429,45 @@ export const paymentsFailures = defineOperation({
     return {
       items: rows.map((r) => ({ paymentRef: r.payment_ref, orderId: r.order_id, code: r.code, message: r.message, attempts: Number(r.attempts), firstAt: new Date(r.first_at).toISOString(), lastAt: new Date(r.last_at).toISOString() })),
     };
+  },
+});
+
+export const paymentsReconcileRefunds = defineOperation({
+  id: "payments.reconcileRefunds",
+  kind: "command",
+  idempotency: "none",
+  audience: ["admin"],
+  summary: {
+    en: "Compare refunds recorded in the ledger with refunds actually made at Stripe; refund any shortfall (also runs daily). dryRun only lists differences.",
+    zh: "比对账本里记的退款和 Stripe 上实际退的钱，少退的补退差额（每天也会自动跑）。dryRun 只列出差异。",
+  },
+  input: z.object({ dryRun: z.boolean().optional() }),
+  output: z.object({
+    checked: z.number(),
+    items: z.array(z.object({ orderId: z.string(), ledgerCents: z.number(), stripeCents: z.number(), action: z.string(), detail: z.string().optional() })),
+  }),
+  async handler(input, ctx) {
+    const stripe = ctx.services.stripe;
+    if (!stripe) throw new ApiError(503, "PAYMENTS_UNAVAILABLE", "Stripe is not configured");
+    return reconcileRefunds(ctx.db(), stripe, { dryRun: input.dryRun ?? false, notify: adminNotifier(ctx.services) });
+  },
+});
+
+export const paymentsDismiss = defineOperation({
+  id: "payments.dismiss",
+  kind: "command",
+  idempotency: "none",
+  audience: ["admin"],
+  summary: { en: "Mark an informational payment alert (automatic refund) as seen.", zh: "把提醒类的付款记录（自动退回、补退）标为已看过。" },
+  input: z.object({ paymentRef: z.string().min(1).max(200) }),
+  output: z.object({ ok: z.literal(true) }),
+  async handler(input, ctx) {
+    // 只有不需要处理的提醒能直接标掉；没入账、退款不符这类必须先处理
+    const { rows } = await ctx.db().query<{ code: string }>("SELECT code FROM webhook_failures WHERE payment_ref = $1 AND resolved_at IS NULL", [input.paymentRef]);
+    if (!rows[0]) throw new ApiError(404, "NOT_FOUND", "no open alert with that reference");
+    if (rows[0].code !== "AUTO_REFUNDED") throw new ApiError(409, "INVALID_STATE", "this alert needs handling first; it clears itself once resolved");
+    await dismissFailure(ctx.db(), input.paymentRef);
+    return { ok: true as const };
   },
 });
 
@@ -467,4 +510,6 @@ export const COMMERCE_OPERATIONS = [
   paymentsReconcile,
   paymentsFailures,
   ordersAutoConfirm,
+  paymentsReconcileRefunds,
+  paymentsDismiss,
 ] as const;
