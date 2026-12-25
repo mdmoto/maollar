@@ -4,7 +4,9 @@ import {
   chargeableWeightKg,
   combineDims,
   packageDimsCm,
+  PLATFORM_TRANSIT_DAYS,
   REFERENCE_ROUTE,
+  routeTransitDays,
   shippingOptions,
   withReferenceRates,
   type CarrierQuoter,
@@ -71,5 +73,31 @@ describe("shipping cost", () => {
     await q(req);
     await q({ ...req, weightKg: "0.6" });
     expect(calls).toBe(2);
+  });
+});
+
+describe("route transit days from the carrier", () => {
+  it("reads 4PX's estimated_time", () => {
+    expect(routeTransitDays({ estimated_time: "8-20" })).toEqual({ min: 8, max: 20 });
+    expect(routeTransitDays({ estimated_time: "10" })).toEqual({ min: 10, max: 10 });
+    expect(routeTransitDays({ estimated_time: " 3 ~ 10 " })).toEqual({ min: 3, max: 10 });
+    expect(routeTransitDays({ estimated_time: "" })).toBeNull();
+    expect(routeTransitDays({ estimated_time: "12-5" })).toBeNull();
+    expect(routeTransitDays(undefined)).toBeNull();
+  });
+
+  it("uses each route's own days, plus the factory's handling days", async () => {
+    const rule = { mode: "platform", carrier: "4px", handlingDays: 2 } as const;
+    const carriers = async () => [
+      { route: "SLOW", currency: "CNY" as const, cost: "54.46", info: { estimated_time: "8-20" } },
+      { route: "FAST", currency: "CNY" as const, cost: "63.95", info: { estimated_time: "3-10" } },
+      { route: "PLAIN", currency: "CNY" as const, cost: "70.00" },
+    ];
+    const opts = await shippingOptions(rule, { market: "US", weightKg: "0.35" }, { rate: async () => ({ usdRate: "0.1381" }), carriers });
+    expect(opts.map((o) => [o.route, o.etaDays])).toEqual([
+      ["SLOW", { min: 10, max: 22 }],
+      ["FAST", { min: 5, max: 12 }],
+      ["PLAIN", { min: 2 + PLATFORM_TRANSIT_DAYS.US.min, max: 2 + PLATFORM_TRANSIT_DAYS.US.max }],
+    ]);
   });
 });

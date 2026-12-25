@@ -49,6 +49,20 @@ export const anyShippingRule = z.union([platformRule, shippingRule]);
 export const isPlatform = (r: AnyShippingRule): r is PlatformRule => (r as PlatformRule).mode === "platform";
 
 /** 平台物流的时效暂按市场给默认值（待用 4PX 线路数据替换，docs/07） */
+/**
+ * 物流商报价里线路自己的时效（4PX 的 estimated_time，例如 "8-20" 或 "10"，单位天）。
+ * 读不出来时返回 null，改用下面的默认值（docs/07 B25）
+ */
+export function routeTransitDays(info: Record<string, string | number> | undefined): { min: number; max: number } | null {
+  const raw = info?.estimated_time;
+  const m = typeof raw === "string" ? /^\s*(\d{1,3})\s*(?:[-~–]\s*(\d{1,3}))?\s*$/.exec(raw) : null;
+  if (!m) return null;
+  const min = Number(m[1]);
+  const max = Number(m[2] ?? m[1]);
+  return min >= 1 && max >= min && max <= 120 ? { min, max } : null;
+}
+
+/** 线路没给时效时的默认值 */
 export const PLATFORM_TRANSIT_DAYS: Record<Market, { min: number; max: number }> = {
   US: { min: 7, max: 15 },
   TH: { min: 5, max: 10 },
@@ -293,7 +307,10 @@ export async function shippingOptions(
   if (!routes.length) throw new DomainError("INCOMPLETE", `${rule.carrier} has no route to ${input.market} for this parcel`);
   const out: ShippingQuote[] = [];
   for (const r of routes) {
-    const transit = r.route === REFERENCE_ROUTE ? { min: REFERENCE_TARIFF[input.market].transitDaysMin, max: REFERENCE_TARIFF[input.market].transitDaysMax } : PLATFORM_TRANSIT_DAYS[input.market];
+    const transit =
+      r.route === REFERENCE_ROUTE
+        ? { min: REFERENCE_TARIFF[input.market].transitDaysMin, max: REFERENCE_TARIFF[input.market].transitDaysMax }
+        : (routeTransitDays(r.info) ?? PLATFORM_TRANSIT_DAYS[input.market]);
     const costUsd = await toUsd(r.currency, r.cost);
     out.push({
       payee: `carrier:${rule.carrier}`,
