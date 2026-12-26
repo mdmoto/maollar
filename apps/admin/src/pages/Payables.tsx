@@ -121,7 +121,7 @@ export function Payables() {
         </div>
       </div>
       <p className="notice" style={{ marginBottom: "1rem" }}>
-        付款先在线下完成（银行或 Airwallex），这里登记。只有已确认收货的订单那部分可以付；结算周期（docs/07 A8）和 Airwallex 自动付款（A3）定下来以后再自动化。
+        每周结算一次：每周一会给管理员发"本周可结算"清单。付款先在线下完成（银行或 Airwallex），再在这里登记。只有已确认收货、过了 15 天售后期、没有未结束售后申请的订单那部分可以付；Airwallex 接通（docs/07 A3）后再改为自动付款。
       </p>
       {done && <p className="notice ok">{done}</p>}
       {error && <p className="error">{error}</p>}

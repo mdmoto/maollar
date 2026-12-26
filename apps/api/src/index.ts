@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { createApp } from "./app.js";
 import { adminNotifier } from "./payments/notify.js";
 import { reconcileRefunds } from "./payments/stripe-payments.js";
+import { SETTLEMENT_WEEKDAY, weeklySettlementDigest } from "./payments/weekly-settlement.js";
 import { parseAdmins, unconfiguredMailer } from "./auth/config.js";
 import { cleanupOAuth } from "./auth/oauth.js";
 import { r2Store } from "./files/store.js";
@@ -230,6 +231,10 @@ export default {
           if (!s.stripe) return undefined;
           return reconcileRefunds(db(e), s.stripe, { notify: adminNotifier(s) });
         });
+        // 每周结算日给管理员发"本周可结算"清单（负责人 2026-12-26 定：每周结算一次）
+        if (new Date().getUTCDay() === SETTLEMENT_WEEKDAY) {
+          await job("weekly-settlement", () => weeklySettlementDigest(db(e), adminNotifier(services(e))));
+        }
         await job("oauth-cleanup", () => cleanupOAuth(db(e)));
         await job("warm-shipping-quotes", async () => {
           const carriers = carriersFor(e);

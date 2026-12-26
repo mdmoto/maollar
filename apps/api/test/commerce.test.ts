@@ -4,6 +4,7 @@ import { domainKernel, productCommands, shippingCommands, supplierCommands } fro
 import { formatAmount } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { weeklySettlementDigest } from "../src/payments/weekly-settlement.js";
 import { stripeClient } from "../src/integrations/stripe.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import { testDb, testServices } from "./helpers.js";
@@ -278,6 +279,26 @@ describe("buying end to end", () => {
     expect((await call(admin, "orders.rejectRefundRequest", { orderId, requestId: second, note: "The lid is designed to twist off." })).status).toBe(200);
     expect((await call(alice, "orders.get", { orderId }, "GET")).body.afterSale).toMatchObject({ requestId: second, outcome: "rejected", note: "The lid is designed to twist off." });
     expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
+  it("lists what can be paid this week only after the 15-day after-sales period", async () => {
+    const { supplierId, skuId } = await listed();
+    await shippingCommands(domainKernel).declare(db, { kind: "supplier", id: supplierId }, { supplierId, market: "US", rule: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 2, transitDaysMin: 7, transitDaysMax: 12 } });
+    const boss: Actor = { kind: "supplier", id: supplierId };
+    const { orderId } = (await call(alice, "orders.place", { items: [{ skuId, qty: 2 }], shipTo: address })).body;
+    (globalThis as any).__orderId = orderId;
+    await webhook({ id: "evt_wk", type: "payment_intent.succeeded", data: { object: { id: "pi_1" } } });
+    await call(boss, "orders.markShipped", { orderId, supplierId, carrier: "YunExpress", trackingNumber: "YT1" });
+    await call(alice, "orders.confirmDelivery", { orderId });
+    const sent: { subject: string; text: string }[] = [];
+    const notify = async (subject: string, text: string) => void sent.push({ subject, text });
+    // 刚确认收货：还在售后期，本周没有可结算的
+    expect(await weeklySettlementDigest(db, notify)).toEqual({ parties: 0 });
+    expect(sent).toEqual([]);
+    // 过了 15 天：商家的人民币应付出现在清单里
+    expect(await weeklySettlementDigest(db, notify, new Date(Date.now() + 16 * 86_400_000))).toEqual({ parties: 1 });
+    expect(sent[0]!.subject).toMatch(/本周可结算 1 笔/);
+    expect(sent[0]!.text).toMatch(/CNY 185\.00000000/);
   });
 
   it("refunds a payment that arrives after the buyer cancelled, and keeps the order cancelled", async () => {
