@@ -1889,3 +1889,8 @@ fieldset.delivery:disabled label {
 .after-sale-form textarea {
   width: 100%;
 }
+
+/* 订单汇总：已退款 */
+.summary .refunded dd {
+  color: var(--ok);
+}

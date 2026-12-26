@@ -202,6 +202,12 @@ export function OrderPage() {
                 <dt>{t("cart.total")}</dt>
                 <dd>{charged(total)}</dd>
               </div>
+              {o.refunds.length > 0 && (
+                <div className="refunded">
+                  <dt>{t("order.refundedTotal")}</dt>
+                  <dd>−{charged(o.refunds.reduce((n, r) => n + Number(r.amountUsd), 0).toFixed(2))}</dd>
+                </div>
+              )}
             </dl>
             <p className="xs muted">{t("orders.placed", { date: date(o.placedAt) })}</p>
             {o.status === "placed" && !confirming && (
