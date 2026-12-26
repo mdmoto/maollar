@@ -71,7 +71,7 @@ export function AfterSale({ o, onChange }: { o: Order; onChange(): Promise<unkno
         <div className={`banner ${open ? "" : a.outcome === "refunded" ? "ok" : ""} small`} role="status">
           <strong>{open ? t("as.sent") : t(`as.outcome.${a.outcome}` as MessageKey)}</strong>
           <span className="muted"> · {t("as.requested", { reason: t(`as.reason.${a.reason}` as MessageKey), amount: usd(a.amountUsd) })}</span>
-          {open && <p className="xs">{t("as.sentNote")}</p>}
+          {open && <p className="xs">{t(o.status === "delivered" ? "as.sentNoteDelivered" : "as.sentNote")}</p>}
           {open && a.answers[0] && (
             <p className="xs">{a.answers[0].stance === "accept" ? t("as.factoryAccepted") : t("as.factoryDisputed", { note: a.answers[0].note ?? "" })}</p>
           )}
