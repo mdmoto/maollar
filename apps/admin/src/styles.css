@@ -156,6 +156,13 @@ code,
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* 售后待处理：和"待发货"数字区分开 */
+.side .badge.warn {
+  background: #fff8ec;
+  color: #8a5a12;
+  border: 1px solid #e3b77a;
+  margin-left: 0.25rem;
+}
 .side .who {
   margin-top: auto;
   padding: 0 0.5rem;
@@ -338,6 +345,12 @@ label.check input {
   color: var(--ink-soft);
   white-space: nowrap;
   background: var(--sheet);
+}
+.tag.warn {
+  border-color: #e3b77a;
+  color: #8a5a12;
+  background: #fff8ec;
+  margin-left: 0.35rem;
 }
 .tag.wait {
   border-color: #e3b77a;
@@ -633,4 +646,23 @@ button.small {
   min-height: 1.9rem;
   padding: 0.2rem 0.7rem;
   font-size: var(--t-s, 0.875rem);
+}
+
+/* 售后申请里的买家照片 */
+.as-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.as-photo {
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: 0.4rem;
+  border: 1px solid var(--rule);
+  display: block;
+}
+.as-photo.empty {
+  background: var(--sheet);
 }

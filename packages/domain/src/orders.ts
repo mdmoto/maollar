@@ -1,7 +1,7 @@
 import type { Actor, Db, Projector, Sql } from "@maollar/core";
 import { formatAmount, parseAmount, type Amount } from "@maollar/shared";
 import { z } from "zod";
-import { DomainError, eventInput, id, loadStream, newId, usd, decimal, type CommandOptions } from "./common.js";
+import { DomainError, eventInput, id, loadStream, newId, requireAdmin, usd, decimal, type CommandOptions } from "./common.js";
 import type { DomainKernel } from "./kernel.js";
 import type { Fact, FxProvider } from "./product.js";
 import { rateCache } from "./product.js";
@@ -48,6 +48,15 @@ const shippingLine = z
   })
   .strict();
 
+/** 售后原因：没收到、破损、发错、与描述不符、缺件、不想要了、其他 */
+export const REFUND_REASONS = ["not_received", "damaged", "wrong_item", "not_as_described", "missing_parts", "changed_mind", "other"] as const;
+export type RefundReason = (typeof REFUND_REASONS)[number];
+/**
+ * 售后期：确认收货后多少天内还能申请售后。期间这笔订单的应付不能结算（docs/03：确认收货并过售后期后进入结算）。
+ * 15 天是暂定值，和结算周期（docs/07 A8）一起由负责人定。
+ */
+export const AFTER_SALE_DAYS = 15;
+
 export const orderEvents = {
   OrderPlaced: z
     .object({
@@ -61,6 +70,12 @@ export const orderEvents = {
     .strict(),
   OrderCancelled: z.object({ orderId: id, reasonCode: z.string().regex(/^[A-Z_]{2,40}$/) }).strict(),
   ShipmentDispatched: z.object({ orderId: id, supplierId: id, carrier: z.string().min(1).max(100) }).strict(),
+  /** 买家申请售后（退款）。文字说明和照片哈希只进私密部分 */
+  RefundRequested: z.object({ orderId: id, requestId: id, reason: z.enum(REFUND_REASONS), amountUsd: usd }).strict(),
+  /** 商家对售后申请的意见：同意退款或有异议（说明在私密部分）；最终由平台判定 */
+  RefundRequestAnswered: z.object({ orderId: id, requestId: id, supplierId: id, stance: z.enum(["accept", "dispute"]) }).strict(),
+  /** 售后申请结束：已退款、平台驳回或买家撤回（说明在私密部分） */
+  RefundRequestClosed: z.object({ orderId: id, requestId: id, outcome: z.enum(["refunded", "rejected", "withdrawn"]) }).strict(),
 };
 
 export const shipTo = z
@@ -88,10 +103,13 @@ export type OrderState = {
   shippedBy: Set<string>;
   refundedUsd: Amount;
   capturedUsd: Amount;
+  deliveredAt: string | null;
+  /** 当前（或最近一次）售后申请 */
+  request: { requestId: string; open: boolean; amountUsd: Amount } | null;
 };
 
-export function evolveOrder(events: readonly { type: string; public: Record<string, unknown>; streamVersion: number }[]): OrderState {
-  const s: OrderState = { version: 0, status: "none", buyerRef: null, placed: null, shippedBy: new Set(), refundedUsd: 0n, capturedUsd: 0n };
+export function evolveOrder(events: readonly { type: string; public: Record<string, unknown>; streamVersion: number; occurredAt?: string }[]): OrderState {
+  const s: OrderState = { version: 0, status: "none", buyerRef: null, placed: null, shippedBy: new Set(), refundedUsd: 0n, capturedUsd: 0n, deliveredAt: null, request: null };
   for (const e of events) {
     s.version = e.streamVersion;
     const p = e.public;
@@ -114,6 +132,13 @@ export function evolveOrder(events: readonly { type: string; public: Record<stri
         break;
       case "DeliveryConfirmed":
         s.status = "delivered";
+        s.deliveredAt = e.occurredAt ?? null;
+        break;
+      case "RefundRequested":
+        s.request = { requestId: String(p.requestId), open: true, amountUsd: parseAmount(String(p.amountUsd)) };
+        break;
+      case "RefundRequestClosed":
+        if (s.request && s.request.requestId === p.requestId) s.request.open = false;
         break;
       case "PaymentRefunded":
       case "ChargebackRecorded":
@@ -312,7 +337,8 @@ export async function autoConfirmDeliveries(
 ): Promise<{ checked: number; due: { orderId: string; dueAt: string }[]; confirmed: string[]; failed: { orderId: string; error: string }[] }> {
   const now = opts.now ?? new Date();
   const { rows } = await db.query<{ id: string; shipping: unknown; shipments: unknown }>(
-    "SELECT id, shipping, shipments FROM orders_view WHERE status = 'shipped' ORDER BY updated_seq LIMIT $1",
+    // 有未结束的售后申请时不自动确认收货，等平台处理
+    "SELECT id, shipping, shipments FROM orders_view WHERE status = 'shipped' AND coalesce(after_sale->>'status', '') <> 'open' ORDER BY updated_seq LIMIT $1",
     [opts.limit ?? 500],
   );
   const parse = <T>(v: unknown) => (typeof v === "string" ? JSON.parse(v) : v) as T;
@@ -328,7 +354,7 @@ export async function autoConfirmDeliveries(
     for (const d of due) {
       try {
         const s = await getOrder(db as Sql, d.orderId);
-        if (s.status !== "shipped") continue;
+        if (s.status !== "shipped" || s.request?.open) continue;
         await kernel.commit(db, eventInput(actor, ORDER_STREAM, d.orderId, s.version, "DeliveryConfirmed", { orderId: d.orderId }, { idempotencyKey: `auto-confirm:${d.orderId}` }));
         confirmed.push(d.orderId);
       } catch (e) {
@@ -406,6 +432,74 @@ export function orderCommands(kernel: DomainKernel, fx: FxProvider, carriers?: C
       const r = await kernel.commit(db, eventInput(actor, ORDER_STREAM, input.orderId, s.version, "DeliveryConfirmed", { orderId: input.orderId }, opts));
       return { seq: r.event.seq };
     },
+
+    /**
+     * 买家申请售后：已付款、已发货，或确认收货后售后期内可以申请；同一时间只能有一个未结束的申请。
+     * 只能买家本人申请（AI 不能代申请）。申请期间不自动确认收货，这笔订单的应付也不能结算。
+     */
+    async requestRefund(
+      db: Db,
+      actor: Actor,
+      input: { orderId: string; reason: RefundReason; amountUsd: string; description: string; photos?: string[] | undefined },
+      opts: CommandOptions & { now?: Date } = {},
+    ) {
+      const s = await getOrder(db, input.orderId);
+      if (actor.kind !== "buyer" || s.buyerRef !== actor.id) throw new DomainError("FORBIDDEN", "only the buyer can ask for a refund");
+      if (s.status !== "paid" && s.status !== "shipped" && s.status !== "delivered") throw new DomainError("INVALID_STATE", `order is ${s.status}`);
+      if (s.status === "delivered" && s.deliveredAt) {
+        const until = Date.parse(s.deliveredAt) + AFTER_SALE_DAYS * 86_400_000;
+        if ((opts.now ?? new Date()).getTime() > until) throw new DomainError("INVALID_STATE", `the after-sales period of ${AFTER_SALE_DAYS} days after delivery has ended`);
+      }
+      if (s.request?.open) throw new DomainError("INVALID_STATE", "there is already an open request for this order");
+      const amount = parseAmount(input.amountUsd);
+      const left = s.capturedUsd - s.refundedUsd;
+      if (amount <= 0n || amount > left) throw new DomainError("INCOMPLETE", `amount must be between 0.01 and ${formatAmount(left)} USD`);
+      const requestId = newId("ras");
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, ORDER_STREAM, input.orderId, s.version, "RefundRequested", { orderId: input.orderId, requestId, reason: input.reason, amountUsd: formatAmount(amount) }, {
+          ...opts,
+          private: { description: input.description, photos: input.photos ?? [] },
+        }),
+      );
+      return { requestId, seq: r.event.seq };
+    },
+
+    /** 商家对售后申请表态（同意 / 有异议），可附说明；最终由平台判定 */
+    async answerRefundRequest(db: Db, actor: Actor, input: { orderId: string; requestId: string; supplierId: string; stance: "accept" | "dispute"; note?: string | undefined }, opts: CommandOptions = {}) {
+      const ok = (actor.kind === "supplier" && actor.id === input.supplierId) || (actor.kind === "agent" && actor.onBehalfOf === `supplier:${input.supplierId}`);
+      if (!ok) throw new DomainError("FORBIDDEN", "not acting for this supplier");
+      const s = await getOrder(db, input.orderId);
+      if (!s.placed!.shipping.some((x) => x.supplierId === input.supplierId)) throw new DomainError("FORBIDDEN", "supplier is not on this order");
+      if (!s.request?.open || s.request.requestId !== input.requestId) throw new DomainError("INVALID_STATE", "no open request with that id");
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, ORDER_STREAM, input.orderId, s.version, "RefundRequestAnswered", { orderId: input.orderId, requestId: input.requestId, supplierId: input.supplierId, stance: input.stance }, {
+          ...opts,
+          ...(input.note ? { private: { note: input.note } } : {}),
+        }),
+      );
+      return { seq: r.event.seq };
+    },
+
+    /**
+     * 结束售后申请：平台驳回（管理员，需写理由）、买家撤回，或退款后由系统记为已退款。
+     */
+    async closeRefundRequest(db: Db, actor: Actor, input: { orderId: string; requestId: string; outcome: "refunded" | "rejected" | "withdrawn"; note?: string | undefined }, opts: CommandOptions = {}) {
+      const s = await getOrder(db, input.orderId);
+      if (input.outcome === "withdrawn" && (actor.kind !== "buyer" || s.buyerRef !== actor.id)) throw new DomainError("FORBIDDEN", "only the buyer can withdraw a request");
+      if (input.outcome !== "withdrawn") requireAdmin(actor);
+      if (input.outcome === "rejected" && !input.note?.trim()) throw new DomainError("INCOMPLETE", "say why the request is rejected; the buyer will see it");
+      if (!s.request?.open || s.request.requestId !== input.requestId) throw new DomainError("INVALID_STATE", "no open request with that id");
+      const r = await kernel.commit(
+        db,
+        eventInput(actor, ORDER_STREAM, input.orderId, s.version, "RefundRequestClosed", { orderId: input.orderId, requestId: input.requestId, outcome: input.outcome }, {
+          ...opts,
+          ...(input.note ? { private: { note: input.note } } : {}),
+        }),
+      );
+      return { seq: r.event.seq };
+    },
   };
 }
 
@@ -452,7 +546,23 @@ export const orderProjectors: Record<string, Projector> = {
     );
   },
   async DeliveryConfirmed(tx, e) {
-    await touchOrder(tx, e, "status = 'delivered'");
+    await touchOrder(tx, e, "status = 'delivered', delivered_at = $4", [e.occurredAt]);
+  },
+  async RefundRequested(tx, e, priv) {
+    const p = e.public as Record<string, unknown>;
+    await touchOrder(tx, e, "after_sale = $4::jsonb", [
+      j({ requestId: p.requestId, status: "open", reason: p.reason, amountUsd: p.amountUsd, photos: priv?.photos ?? [], requestSeq: e.seq, at: e.occurredAt, answers: [], outcome: null }),
+    ]);
+  },
+  async RefundRequestAnswered(tx, e) {
+    const p = e.public as Record<string, unknown>;
+    await touchOrder(tx, e, "after_sale = jsonb_set(after_sale, '{answers}', coalesce(after_sale->'answers', '[]'::jsonb) || jsonb_build_array($4::jsonb))", [
+      j({ supplierId: p.supplierId, stance: p.stance, seq: e.seq, at: e.occurredAt }),
+    ]);
+  },
+  async RefundRequestClosed(tx, e) {
+    const p = e.public as Record<string, unknown>;
+    await touchOrder(tx, e, "after_sale = after_sale || $4::jsonb", [j({ status: "closed", outcome: p.outcome, closeSeq: e.seq, closedAt: e.occurredAt })]);
   },
   async PaymentRefunded(tx, e) {
     const p = e.public as Record<string, unknown>;

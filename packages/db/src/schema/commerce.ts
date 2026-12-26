@@ -34,6 +34,10 @@ export const ordersView = pgTable(
     version: integer("version").notNull(),
     updatedSeq: bigint("updated_seq", { mode: "number" }).notNull(),
     placedAt: ts("placed_at").notNull(),
+    /** 确认收货的时间（售后期从这里算） */
+    deliveredAt: ts("delivered_at"),
+    /** 当前（或最近一次）售后申请：编号、状态、原因、金额、照片哈希、商家意见、处理结果；文字说明在 event_private */
+    afterSale: jsonb("after_sale"),
   },
   (t) => [index("orders_view_buyer").on(t.buyerRef), index("orders_view_status").on(t.status)],
 );

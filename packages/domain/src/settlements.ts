@@ -2,13 +2,14 @@ import { acct, posted, readBalance, type Actor, type Db, type Sql } from "@maoll
 import { formatAmount, parseAmount, type Amount } from "@maollar/shared";
 import { DomainError, eventInput, newId, requireAdmin, type CommandOptions } from "./common.js";
 import type { DomainKernel } from "./kernel.js";
+import { AFTER_SALE_DAYS } from "./orders.js";
 
 /**
  * 给商家、物流商的结算付款（docs/07 B49）。
  *
  * 钱由负责人在银行或 Airwallex 线下转出，后台登记一笔 SettlementPaid（核心记账规则，只追加）。
- * 只能付"已确认收货"订单的那部分：已付款、已发货但还没确认收货的订单，应付先压着，
- * 以免货没到钱先付出去、之后退款追不回来。银行流水号、备注只进私密部分。
+ * 只能付"已确认收货且过了售后期、没有未结束售后申请"的订单那部分（docs/03），其余应付先压着，
+ * 以免货没到或还在售后期内钱先付出去、之后退款追不回来。银行流水号、备注只进私密部分。
  */
 
 export type SettlementParty = { supplierId: string } | { carrier: string };
@@ -22,19 +23,25 @@ function accountOf(party: SettlementParty, currency: "USD" | "CNY") {
  * 某个应付账户：总额、压着的（还没确认收货的订单）、现在可付的。
  * 压着的 = 状态为已付款、已发货的订单在这个账户上的净入账（只算正数）。
  */
-export async function settleable(db: Sql, account: string): Promise<{ owed: Amount; held: Amount; payable: Amount }> {
+export async function settleable(db: Sql, account: string, now: Date = new Date()): Promise<{ owed: Amount; held: Amount; payable: Amount }> {
   const owed = posted(await readBalance(db, account));
+  // 压着的：还没确认收货、确认收货后还在售后期内（docs/03），或有未结束售后申请的订单
   const { rows } = await db.query<{ ref: string; net: string }>(
     `SELECT t.ref, sum(CASE WHEN t.credit = $1 THEN t.amount ELSE -t.amount END)::text AS net
        FROM ledger_transfers t JOIN orders_view o ON o.id = t.ref
-      WHERE t.kind = 'single' AND (t.credit = $1 OR t.debit = $1) AND o.status IN ('paid', 'shipped')
+      WHERE t.kind = 'single' AND (t.credit = $1 OR t.debit = $1)
+        AND (o.status IN ('paid', 'shipped')
+             OR (o.status = 'delivered' AND (o.delivered_at IS NULL OR o.delivered_at > $2::timestamptz - make_interval(days => $3)))
+             OR coalesce(o.after_sale->>'status', '') = 'open')
       GROUP BY t.ref`,
-    [account],
+    [account, now.toISOString(), AFTER_SALE_DAYS],
   );
-  const held = rows.reduce((h, r) => {
+  let held = rows.reduce((h, r) => {
     const n = parseAmount(r.net);
     return n > 0n ? h + n : h;
   }, 0n);
+  // 已付过的款不按订单记，压着的部分最多等于应付总额
+  if (held > owed) held = owed > 0n ? owed : 0n;
   const payable = owed - held;
   return { owed, held, payable: payable > 0n ? payable : 0n };
 }
@@ -54,7 +61,7 @@ export function settlementCommands(kernel: DomainKernel) {
         reference?: string | undefined;
         note?: string | undefined;
       },
-      opts: CommandOptions = {},
+      opts: CommandOptions & { now?: Date } = {},
     ) {
       requireAdmin(actor);
       const amount = parseAmount(input.amount);
@@ -66,7 +73,7 @@ export function settlementCommands(kernel: DomainKernel) {
       // 可付金额必须在写入的同一事务里、拿到全局锁之后再查：事务外的读可能是缓存的旧值（Hyperdrive 默认缓存读查询），
       // 两笔同时登记也可能都通过，把还没确认收货的那部分付出去
       const guard = async (tx: Sql) => {
-        const s = await settleable(tx, account);
+        const s = await settleable(tx, account, opts.now);
         if (amount > s.payable) {
           throw new DomainError("INVALID_STATE", `only ${formatAmount(s.payable)} ${input.currency} can be paid now (owed ${formatAmount(s.owed)}, held for undelivered orders ${formatAmount(s.held)})`, {
             owed: formatAmount(s.owed),
@@ -85,7 +92,8 @@ export function settlementCommands(kernel: DomainKernel) {
         ...(input.provider ? { provider: input.provider } : {}),
       };
       const priv = input.reference || input.note ? { ...(input.reference ? { reference: input.reference } : {}), ...(input.note ? { note: input.note } : {}) } : undefined;
-      const r = await kernel.commit(db, { ...eventInput(actor, SETTLEMENT_STREAM, batchId, 0, "SettlementPaid", pub, { ...opts, private: priv }), guard });
+      const { now: _now, ...commandOpts } = opts;
+      const r = await kernel.commit(db, { ...eventInput(actor, SETTLEMENT_STREAM, batchId, 0, "SettlementPaid", pub, { ...commandOpts, private: priv }), guard });
       return { batchId, seq: r.event.seq };
     },
   };

@@ -3,9 +3,10 @@ import { command, explain, query } from "../api";
 import { MARKET, ORDER_STATUS } from "../labels";
 import { Tag, useLoad, usd, when } from "../util";
 
-type Item = { orderId: string; status: string; market: string; totalUsd: string; refundedUsd: string; suppliers: number; placedAt: string };
+type Item = { orderId: string; status: string; market: string; totalUsd: string; refundedUsd: string; suppliers: number; placedAt: string; afterSaleOpen: boolean };
 const TABS: [string | undefined, string][] = [
   [undefined, "全部"],
+  ["after_sale", "售后待处理"],
   ["placed", "待付款"],
   ["paid", "待发货"],
   ["shipped", "已发货"],
@@ -33,7 +34,7 @@ export function Orders() {
       <div className="page-head">
         <div>
           <h1>订单与退款</h1>
-          <p className="muted">售后纠纷在订单详情里判定责任方并退款，规则见 docs/03《退款与责任》。</p>
+          <p className="muted">买家的售后申请在订单详情里处理：判定责任方后退款（申请自动结束），或写明理由驳回。规则见 docs/03《退款与责任》。</p>
         </div>
       </div>
       <div className="tabs">
@@ -101,6 +102,7 @@ export function Orders() {
                 <td className="r num faint">{Number(o.refundedUsd) ? usd(o.refundedUsd) : "—"}</td>
                 <td>
                   <Tag map={ORDER_STATUS} value={o.status} />
+                  {o.afterSaleOpen && <span className="tag warn">售后待处理</span>}
                 </td>
               </tr>
             ))}

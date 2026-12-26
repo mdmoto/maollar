@@ -3,6 +3,7 @@
  * 对外表述遵守 docs/04：只讲事实和规则，不讲升值、收益、回购。
  */
 import { accountAr, accountEn, accountTh } from "./messages-account";
+import { afterSaleAr, afterSaleEn, afterSaleTh } from "./messages-aftersale";
 
 export const en = {
   "lang.name": "English",
@@ -205,7 +206,7 @@ export const en = {
   "order.cancelled": "This order was cancelled. Nothing was charged.",
   "order.received": "I've received it",
   "order.receivedNote": "Confirming delivery closes the order and releases this order's Maocoin reward.",
-  "order.autoConfirm": "If you haven't confirmed by {date}, delivery is confirmed automatically. If something is wrong, email ss@maollar.com before then.",
+  "order.autoConfirm": "If you haven't confirmed by {date}, delivery is confirmed automatically. If something is wrong, ask for a refund below before then.",
   "order.tracking": "{carrier} tracking {number}",
   "order.waitingShip": "Not shipped yet",
   "order.address": "Delivering to",
@@ -315,6 +316,7 @@ export const en = {
   "loading": "Loading…",
   "back": "Back",
   ...accountEn,
+  ...afterSaleEn,
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -521,7 +523,7 @@ export const th: Messages = {
   "order.cancelled": "คำสั่งซื้อนี้ถูกยกเลิก ไม่มีการเรียกเก็บเงิน",
   "order.received": "ได้รับสินค้าแล้ว",
   "order.receivedNote": "การยืนยันรับสินค้าจะปิดคำสั่งซื้อ และปล่อยรางวัล Maocoin ของคำสั่งซื้อนี้",
-  "order.autoConfirm": "หากคุณยังไม่ยืนยันภายในวันที่ {date} ระบบจะยืนยันการรับสินค้าให้อัตโนมัติ หากมีปัญหา โปรดอีเมลถึง ss@maollar.com ก่อนวันดังกล่าว",
+  "order.autoConfirm": "หากคุณยังไม่ยืนยันภายในวันที่ {date} ระบบจะยืนยันการรับสินค้าให้อัตโนมัติ หากมีปัญหา โปรดขอคืนเงินด้านล่างก่อนวันดังกล่าว",
   "order.tracking": "{carrier} เลขพัสดุ {number}",
   "order.waitingShip": "ยังไม่จัดส่ง",
   "order.address": "จัดส่งถึง",
@@ -631,6 +633,7 @@ export const th: Messages = {
   "loading": "กำลังโหลด…",
   "back": "กลับ",
   ...accountTh,
+  ...afterSaleTh,
 };
 
 export const ar: Messages = {
@@ -834,7 +837,7 @@ export const ar: Messages = {
   "order.cancelled": "أُلغي هذا الطلب ولم يُخصم أي مبلغ.",
   "order.received": "استلمت الطلب",
   "order.receivedNote": "تأكيد الاستلام يُغلق الطلب ويُطلق مكافأة Maocoin الخاصة به.",
-  "order.autoConfirm": "إذا لم تؤكد الاستلام بحلول {date}، فسيُؤكَّد تلقائيًا. إن كانت هناك مشكلة، راسلنا على ss@maollar.com قبل ذلك.",
+  "order.autoConfirm": "إذا لم تؤكد الاستلام بحلول {date}، فسيُؤكَّد تلقائيًا. إن كانت هناك مشكلة، فاطلب الاسترداد أدناه قبل ذلك.",
   "order.tracking": "{carrier} رقم التتبع {number}",
   "order.waitingShip": "لم يُشحن بعد",
   "order.address": "التوصيل إلى",
@@ -944,4 +947,5 @@ export const ar: Messages = {
   "loading": "جارٍ التحميل…",
   "back": "رجوع",
   ...accountAr,
+  ...afterSaleAr,
 };

@@ -231,6 +231,55 @@ describe("buying end to end", () => {
     expect((await verifyLog(db)).problems).toEqual([]);
   });
 
+  it("runs an after-sales request: buyer photos and request, factory view, refund closes it", async () => {
+    const { supplierId, skuId } = await listed();
+    await shippingCommands(domainKernel).declare(db, { kind: "supplier", id: supplierId }, { supplierId, market: "US", rule: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 2, transitDaysMin: 7, transitDaysMax: 12 } });
+    const boss: Actor = { kind: "supplier", id: supplierId };
+    const { orderId } = (await call(alice, "orders.place", { items: [{ skuId, qty: 2 }], shipTo: address })).body;
+    (globalThis as any).__orderId = orderId;
+    await webhook({ id: "evt_as", type: "payment_intent.succeeded", data: { object: { id: "pi_1" } } });
+
+    // 买家上传照片（只能传图片）
+    const photo = new TextEncoder().encode("\x89PNG fake cracked cup");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", photo))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const put = (bytes: Uint8Array, h: string, type: string) =>
+      app.request(`/v1/files/${h}`, { method: "PUT", headers: { "x-test-actor": JSON.stringify(alice), "content-type": type, "content-length": String(bytes.length) }, body: bytes as unknown as BodyInit });
+    expect((await put(photo, hash, "image/png")).status).toBe(200);
+    const pdf = new TextEncoder().encode("%PDF-1.4");
+    const pdfHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pdf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect((await put(pdf, pdfHash, "application/pdf")).status).toBe(415);
+
+    // 别人的照片不能附；自己的可以
+    expect((await call(alice, "orders.requestRefund", { orderId, reason: "damaged", amountUsd: "5.00", description: "cup arrived cracked", photos: ["d".repeat(64)] })).body.error.code).toBe("INVALID_INPUT");
+    const req = await call(alice, "orders.requestRefund", { orderId, reason: "damaged", amountUsd: "5.00", description: "cup arrived cracked", photos: [hash] });
+    expect(req.status).toBe(200);
+    const requestId = req.body.requestId as string;
+
+    // 商家看得到申请、说明和照片，能表态
+    const seen = (await call(boss, "orders.get", { orderId }, "GET")).body;
+    expect(seen.afterSale).toMatchObject({ requestId, status: "open", reason: "damaged", amountUsd: "5.00000000", description: "cup arrived cracked", photos: [hash] });
+    const img = await app.request(`/v1/files/${hash}`, { headers: { "x-test-actor": JSON.stringify(boss) } });
+    expect(img.status).toBe(200);
+    // 不相关的商家看不到这张照片
+    expect((await app.request(`/v1/files/${hash}`, { headers: { "x-test-actor": JSON.stringify({ kind: "supplier", id: "sup_other" }) } })).status).toBe(404);
+    expect((await call(boss, "orders.answerRefundRequest", { orderId, requestId, supplierId, stance: "accept", note: "sorry, we will pack better" })).status).toBe(200);
+    expect((await call(alice, "orders.get", { orderId }, "GET")).body.afterSale.answers).toEqual([expect.objectContaining({ stance: "accept", note: "sorry, we will pack better" })]);
+
+    // 管理员按申请退款：退款后申请自动结束
+    const refund = await call(admin, "orders.refund", { orderId, amountUsd: "5.00", liability: "supplier", supplierId, reason: "Damaged in transit, factory agreed" });
+    expect(refund.status).toBe(200);
+    const after = (await call(alice, "orders.get", { orderId }, "GET")).body.afterSale;
+    expect(after).toMatchObject({ status: "closed", outcome: "refunded", note: "Damaged in transit, factory agreed" });
+    expect(refundsAt.pi_1).toEqual([500]);
+
+    // 可以再申请一次，平台驳回要写理由，买家能看到
+    const second = (await call(alice, "orders.requestRefund", { orderId, reason: "other", amountUsd: "1.00", description: "lid is loose" })).body.requestId as string;
+    expect((await call(admin, "orders.rejectRefundRequest", { orderId, requestId: second, note: "" })).status).toBe(400);
+    expect((await call(admin, "orders.rejectRefundRequest", { orderId, requestId: second, note: "The lid is designed to twist off." })).status).toBe(200);
+    expect((await call(alice, "orders.get", { orderId }, "GET")).body.afterSale).toMatchObject({ requestId: second, outcome: "rejected", note: "The lid is designed to twist off." });
+    expect((await verifyLog(db)).problems).toEqual([]);
+  });
+
   it("refunds a payment that arrives after the buyer cancelled, and keeps the order cancelled", async () => {
     const { supplierId, skuId } = await listed();
     await shippingCommands(domainKernel).declare(db, { kind: "supplier", id: supplierId }, { supplierId, market: "US", rule: { currency: "CNY", firstWeightKg: "0.5", firstPrice: "30", stepWeightKg: "0.5", stepPrice: "10", handlingDays: 2, transitDaysMin: 7, transitDaysMax: 12 } });

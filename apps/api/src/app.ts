@@ -163,9 +163,11 @@ export function createApp(deps: AppDeps) {
     try {
       const actor = x.actor;
       if (!actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
-      if (!["supplier", "partner", "admin", "agent"].includes(actor.kind)) throw new ApiError(403, "FORBIDDEN", "not allowed to upload");
+      if (!["supplier", "partner", "admin", "agent", "buyer"].includes(actor.kind)) throw new ApiError(403, "FORBIDDEN", "not allowed to upload");
       if (actor.kind === "agent" && !x.scopes?.includes("catalog.write")) throw new ApiError(403, "SCOPE_REQUIRED", "the mandate does not grant catalog.write");
       const mime = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      // 买家只能传图片（售后申请的照片，docs/07 B40）
+      if (actor.kind === "buyer" && !mime.startsWith("image/")) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "buyers can upload photos only");
       const bytes = Number(c.req.header("content-length") ?? NaN);
       const body = c.req.raw.body ?? new Uint8Array();
       return c.json(await saveFile(x.db(), x.services.files, actor, c.req.param("sha256"), body, mime, bytes));
@@ -182,8 +184,19 @@ export function createApp(deps: AppDeps) {
       if (!actor) throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
       const sha = c.req.param("sha256");
       if (actor.kind !== "admin") {
-        const { rows } = await x.db().query("SELECT 1 FROM file_owners WHERE sha256 = $1 AND owner = $2", [sha, ownerOf(actor)]);
-        if (!rows.length) throw new ApiError(404, "NOT_FOUND", "file not found");
+        const owner = ownerOf(actor);
+        const { rows } = await x.db().query("SELECT 1 FROM file_owners WHERE sha256 = $1 AND owner = $2", [sha, owner]);
+        // 商家可以看买家在自己订单售后申请里附的照片（docs/07 B40）
+        const viaAfterSale =
+          !rows.length && owner.startsWith("supplier:")
+            ? (
+                await x.db().query(
+                  "SELECT 1 FROM orders_view o JOIN order_suppliers s ON s.order_id = o.id WHERE s.supplier_id = $2 AND o.after_sale->'photos' ? $1 LIMIT 1",
+                  [sha, owner.slice(9)],
+                )
+              ).rows.length > 0
+            : false;
+        if (!rows.length && !viaAfterSale) throw new ApiError(404, "NOT_FOUND", "file not found");
       }
       const f = await x.services.files.get(sha);
       if (!f) throw new ApiError(404, "NOT_FOUND", "file not found");

@@ -39,7 +39,14 @@ export function Layout() {
             </NavLink>
             <NavLink to="/suppliers">商家审核 {n(data?.suppliers.submitted)}</NavLink>
             <NavLink to="/products">商品审核 {n(data?.products.attested)}</NavLink>
-            <NavLink to="/orders">订单与退款 {n(data?.orders.paid)}</NavLink>
+            <NavLink to="/orders">
+              订单与退款 {n(data?.orders.paid)}
+              {data?.orders.after_sale ? (
+                <span className="badge warn" title="售后待处理">
+                  售后 {data.orders.after_sale}
+                </span>
+              ) : null}
+            </NavLink>
             <NavLink to="/payables">应付结算</NavLink>
             <NavLink to="/ledger">公开账本</NavLink>
             <NavLink to="/reviews">安全审核</NavLink>

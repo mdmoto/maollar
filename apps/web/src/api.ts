@@ -138,7 +138,38 @@ export type Order = {
   placedAt: string;
   /** 已发货、未确认时，系统自动确认收货的时间 */
   autoConfirmAt?: string | null;
+  /** 确认收货后能申请售后的截止时间 */
+  afterSaleUntil?: string | null;
+  afterSale?: AfterSale | null;
 };
+
+export type AfterSale = {
+  requestId: string;
+  status: "open" | "closed";
+  reason: string;
+  amountUsd: string;
+  description: string | null;
+  photos: string[];
+  at: string;
+  answers: { supplierId: string; stance: string; note: string | null; at: string }[];
+  outcome: "refunded" | "rejected" | "withdrawn" | null;
+  note: string | null;
+  closedAt: string | null;
+};
+
+/** 上传一张照片（售后申请用）：按内容哈希存，返回哈希 */
+export async function uploadPhoto(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const headers: Record<string, string> = { "content-type": file.type };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/v1/files/${sha}`, { method: "PUT", headers, body: buf });
+  if (!res.ok) {
+    const e = (await res.json().catch(() => ({}))) as { error?: { code: string; message: string } };
+    throw new ApiError(res.status, e.error?.code ?? "UPLOAD_FAILED", e.error?.message ?? "upload failed");
+  }
+  return sha;
+}
 
 // ---------- 账户安全与兑换（docs/06 §13） ----------
 export type Security = {

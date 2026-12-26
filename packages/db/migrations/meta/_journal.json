@@ -127,6 +127,13 @@
       "when": 1798185465641,
       "tag": "0017_media_variants",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798281913286,
+      "tag": "0018_after_sale",
+      "breakpoints": true
     }
   ]
 }

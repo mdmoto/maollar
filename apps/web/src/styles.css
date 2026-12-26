@@ -1853,3 +1853,39 @@ fieldset.delivery:disabled label {
 .account-who {
   margin: -0.5rem 0 1.25rem;
 }
+
+/* 售后：订单页右侧，汇总框下面 */
+.after-sale {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.after-sale .banner p {
+  margin: 0.35rem 0 0;
+}
+.after-sale .banner button {
+  margin-top: 0.6rem;
+}
+.after-sale-ask,
+.after-sale-form {
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+.after-sale-ask h3,
+.after-sale-form h3 {
+  font-size: var(--t-m, 1rem);
+  margin: 0 0 0.35rem;
+}
+.after-sale-ask p {
+  margin: 0 0 0.6rem;
+}
+.after-sale-form label {
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+.after-sale-form select,
+.after-sale-form textarea {
+  width: 100%;
+}

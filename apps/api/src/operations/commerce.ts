@@ -1,7 +1,8 @@
 import type { Actor } from "@maollar/core";
-import { anyShippingRule, autoConfirmAt, autoConfirmDeliveries, domainKernel, MARKETS, orderCommands, pick, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
+import { AFTER_SALE_DAYS, anyShippingRule, autoConfirmAt, REFUND_REASONS, autoConfirmDeliveries, domainKernel, MARKETS, orderCommands, pick, refundOrder, shippingCommands, shippingEstimates } from "@maollar/domain";
 import { z } from "zod/v4";
 import { noticeAgentOrder } from "../auth/notices.js";
+import { ownerOf } from "../files/service.js";
 import { adminNotifier } from "../payments/notify.js";
 import { applyStripePayment, dismissFailure, reconcileRefunds } from "../payments/stripe-payments.js";
 import { ApiError, defineOperation, type OpContext } from "../protocol/registry.js";
@@ -178,6 +179,44 @@ async function canSee(ctx: OpContext, orderId: string): Promise<{ order: Record<
   throw new ApiError(404, "NOT_FOUND", "order not found");
 }
 
+type AfterSaleRow = {
+  requestId: string;
+  status: "open" | "closed";
+  reason: string;
+  amountUsd: string;
+  photos: string[];
+  requestSeq: number;
+  at: string;
+  answers: { supplierId: string; stance: string; seq: number; at: string }[];
+  outcome: string | null;
+  closeSeq?: number;
+  closedAt?: string;
+};
+
+/** 售后申请：说明文字、商家意见、处理说明从私密部分读，只给买家（及其 AI）、相关商家、管理员 */
+async function afterSaleOf(ctx: OpContext, order: Record<string, unknown>, asSupplier: string | null) {
+  const a = parse<AfterSaleRow | null>(order.after_sale);
+  if (!a) return null;
+  const answers = asSupplier ? a.answers.filter((x) => x.supplierId === asSupplier) : a.answers;
+  const seqs = [a.requestSeq, ...answers.map((x) => x.seq), ...(a.closeSeq ? [a.closeSeq] : [])];
+  const { rows } = await ctx.db().query<{ seq: string | number; payload: unknown }>("SELECT seq, payload FROM event_private WHERE seq = ANY($1::bigint[])", [seqs]);
+  const priv = new Map(rows.map((r) => [Number(r.seq), parse<Record<string, unknown> | null>(r.payload) ?? {}]));
+  const text = (seq: number | undefined, k: string) => (seq !== undefined && typeof priv.get(seq)?.[k] === "string" ? String(priv.get(seq)![k]) : null);
+  return {
+    requestId: a.requestId,
+    status: a.status,
+    reason: a.reason,
+    amountUsd: a.amountUsd,
+    description: text(a.requestSeq, "description"),
+    photos: a.photos ?? [],
+    at: a.at,
+    answers: answers.map((x) => ({ supplierId: x.supplierId, stance: x.stance, note: text(x.seq, "note"), at: x.at })),
+    outcome: a.outcome,
+    note: text(a.closeSeq, "note"),
+    closedAt: a.closedAt ?? null,
+  };
+}
+
 function present(order: Record<string, unknown>, contact: unknown, asSupplier: string | null) {
   const lines = parse<{ supplierId: string }[]>(order.lines);
   const shipping = parse<{ supplierId: string }[]>(order.shipping);
@@ -197,7 +236,13 @@ function present(order: Record<string, unknown>, contact: unknown, asSupplier: s
     shipTo: (parse<{ shipTo?: unknown }>(contact)?.shipTo ?? null) as unknown,
     placedAt: new Date(order.placed_at as string).toISOString(),
     /** 已全部发货、买家还没确认时：系统会在这个时间自动确认收货 */
-    autoConfirmAt: order.status === "shipped" ? (autoConfirmAt({ shipping: shipping as never, shipments: shipments as never })?.toISOString() ?? null) : null,
+    autoConfirmAt:
+      order.status === "shipped" && parse<{ status?: string } | null>(order.after_sale)?.status !== "open"
+        ? (autoConfirmAt({ shipping: shipping as never, shipments: shipments as never })?.toISOString() ?? null)
+        : null,
+    deliveredAt: order.delivered_at ? new Date(order.delivered_at as string).toISOString() : null,
+    afterSaleUntil: order.delivered_at ? new Date(new Date(order.delivered_at as string).getTime() + AFTER_SALE_DAYS * 86_400_000).toISOString() : null,
+    afterSale: null as Awaited<ReturnType<typeof afterSaleOf>>,
   };
 }
 
@@ -214,6 +259,24 @@ const orderOut = z.object({
   shipTo: z.unknown(),
   placedAt: z.string(),
   autoConfirmAt: z.string().nullable(),
+  deliveredAt: z.string().nullable(),
+  /** 确认收货后，售后期截止时间（之后不能再申请售后） */
+  afterSaleUntil: z.string().nullable(),
+  afterSale: z
+    .object({
+      requestId: z.string(),
+      status: z.enum(["open", "closed"]),
+      reason: z.string(),
+      amountUsd: z.string(),
+      description: z.string().nullable(),
+      photos: z.array(z.string()),
+      at: z.string(),
+      answers: z.array(z.object({ supplierId: z.string(), stance: z.string(), note: z.string().nullable(), at: z.string() })),
+      outcome: z.string().nullable(),
+      note: z.string().nullable(),
+      closedAt: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 export const ordersGet = defineOperation({
@@ -227,7 +290,7 @@ export const ordersGet = defineOperation({
   async handler(input, ctx) {
     const { order, asSupplier } = await canSee(ctx, input.orderId);
     const { rows } = await ctx.db().query<{ contact: unknown }>("SELECT contact FROM order_contacts WHERE order_id = $1", [input.orderId]);
-    return present(order, rows[0]?.contact ?? null, asSupplier);
+    return { ...present(order, rows[0]?.contact ?? null, asSupplier), afterSale: await afterSaleOf(ctx, order, asSupplier) };
   },
 });
 
@@ -376,6 +439,13 @@ export const ordersRefund = defineOperation({
     const { order } = await canSee(ctx, input.orderId);
     const payment = parse<{ provider: string; providerRef: string | null } | null>(order.payment);
     const r = await refundOrder(ctx.db(), domainKernel, ctx.actor!, input, key(ctx));
+    // 有未结束的售后申请：退款即处理结果，申请记为已退款（失败不影响退款，管理员可再驳回或买家撤回）
+    const open = parse<{ requestId: string; status: string } | null>(order.after_sale);
+    if (open?.status === "open") {
+      await orders(ctx)
+        .closeRefundRequest(ctx.db(), ctx.actor!, { orderId: input.orderId, requestId: open.requestId, outcome: "refunded", ...(input.reason ? { note: input.reason } : {}) }, { idempotencyKey: `${key(ctx).idempotencyKey ?? r.seq}:close` })
+        .catch((e) => console.error(JSON.stringify({ closeRequestAfterRefund: input.orderId, error: (e as Error).message })));
+    }
     if (!payment || payment.provider !== "stripe" || !payment.providerRef || !stripe || r.toBuyerUsd === "0.00000000") return { seq: r.seq, toBuyerUsd: r.toBuyerUsd, providerRefund: null };
     try {
       const refund = await stripe.refund(payment.providerRef, r.toBuyerUsd, `refund-${r.seq}`);
@@ -475,6 +545,79 @@ export const paymentsDismiss = defineOperation({
   },
 });
 
+const sha = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const ordersRequestRefund = defineOperation({
+  id: "orders.requestRefund",
+  kind: "command",
+  audience: ["buyer"],
+  summary: {
+    en: `Ask for a refund (after-sales request): reason, amount, what happened and up to 6 photos (upload them first). Possible once paid, and up to ${AFTER_SALE_DAYS} days after delivery is confirmed. While open, delivery is not confirmed automatically. The platform decides who is responsible and refunds or explains why not.`,
+    zh: `申请售后（退款）：原因、金额、情况说明，最多 6 张照片（先上传）。付款后即可申请，确认收货后 ${AFTER_SALE_DAYS} 天内仍可申请。申请期间不会自动确认收货。由平台判定责任，退款或说明不退的理由。`,
+  },
+  input: z.object({
+    orderId: id,
+    reason: z.enum(REFUND_REASONS),
+    amountUsd: z.string().regex(/^\d+(\.\d{1,2})?$/),
+    description: z.string().trim().min(5).max(2000),
+    photos: z.array(sha).max(6).optional(),
+  }),
+  output: z.object({ requestId: z.string(), seq: z.number().int() }),
+  async handler(input, ctx) {
+    // 照片必须是买家自己上传的图片
+    if (input.photos?.length) {
+      const { rows } = await ctx.db().query<{ sha256: string }>(
+        "SELECT f.sha256 FROM files f JOIN file_owners o ON o.sha256 = f.sha256 AND o.owner = $2 WHERE f.sha256 = ANY($1::text[]) AND f.mime LIKE 'image/%'",
+        [input.photos, ownerOf(ctx.actor!)],
+      );
+      if (rows.length !== new Set(input.photos).size) throw new ApiError(400, "INVALID_INPUT", "upload the photos first (images only)");
+    }
+    const r = await orders(ctx).requestRefund(ctx.db(), ctx.actor!, input, key(ctx));
+    await adminNotifier(ctx.services)(
+      `猫楽商城：订单 ${input.orderId} 有新的售后申请`,
+      `买家申请退款 ${input.amountUsd} 美元（原因：${input.reason}）。\n说明：${input.description}\n请到后台「订单与退款」处理。`,
+    ).catch(() => {});
+    return r;
+  },
+});
+
+export const ordersAnswerRefundRequest = defineOperation({
+  id: "orders.answerRefundRequest",
+  kind: "command",
+  audience: ["supplier", "agent"],
+  scope: "orders.fulfil",
+  summary: {
+    en: "Supplier's view on an after-sales request: accept, or dispute with a note. The platform makes the final decision.",
+    zh: "商家对售后申请表态：同意，或有异议并说明。最终由平台判定。",
+  },
+  input: z.object({ orderId: id, requestId: id, supplierId: id, stance: z.enum(["accept", "dispute"]), note: z.string().trim().max(2000).optional() }),
+  output: z.object({ seq: z.number().int() }),
+  handler: (input, ctx) => orders(ctx).answerRefundRequest(ctx.db(), ctx.actor!, input, key(ctx)),
+});
+
+export const ordersWithdrawRefundRequest = defineOperation({
+  id: "orders.withdrawRefundRequest",
+  kind: "command",
+  audience: ["buyer"],
+  summary: { en: "Withdraw your open after-sales request.", zh: "撤回自己未结束的售后申请。" },
+  input: z.object({ orderId: id, requestId: id }),
+  output: z.object({ seq: z.number().int() }),
+  handler: (input, ctx) => orders(ctx).closeRefundRequest(ctx.db(), ctx.actor!, { ...input, outcome: "withdrawn" }, key(ctx)),
+});
+
+export const ordersRejectRefundRequest = defineOperation({
+  id: "orders.rejectRefundRequest",
+  kind: "command",
+  audience: ["admin"],
+  summary: {
+    en: "Turn down an after-sales request with a reason the buyer will see. To refund instead, use orders.refund, which closes the request.",
+    zh: "驳回售后申请，理由买家能看到。要退款就用 orders.refund，退款后申请自动结束。",
+  },
+  input: z.object({ orderId: id, requestId: id, note: z.string().trim().min(5).max(2000) }),
+  output: z.object({ seq: z.number().int() }),
+  handler: (input, ctx) => orders(ctx).closeRefundRequest(ctx.db(), ctx.actor!, { ...input, outcome: "rejected" }, key(ctx)),
+});
+
 export const ordersAutoConfirm = defineOperation({
   id: "orders.autoConfirm",
   kind: "command",
@@ -516,4 +659,8 @@ export const COMMERCE_OPERATIONS = [
   ordersAutoConfirm,
   paymentsReconcileRefunds,
   paymentsDismiss,
+  ordersRequestRefund,
+  ordersAnswerRefundRequest,
+  ordersWithdrawRefundRequest,
+  ordersRejectRefundRequest,
 ] as const;

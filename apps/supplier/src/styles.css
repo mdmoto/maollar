@@ -642,3 +642,18 @@ button.stamp {
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+/* 售后申请里的买家照片 */
+.as-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.as-photo {
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: 0.4rem;
+  border: 1px solid var(--rule, #ddd);
+  display: block;
+}

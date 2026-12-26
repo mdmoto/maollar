@@ -56,7 +56,11 @@ export const adminOverview = defineOperation({
     return {
       suppliers: await count("suppliers_view"),
       products: await count("products_view"),
-      orders: await count("orders_view"),
+      // after_sale：有未处理售后申请的订单数（不是订单状态，后台角标用）
+      orders: {
+        ...(await count("orders_view")),
+        after_sale: Number((await ctx.db().query<{ n: string }>("SELECT count(*)::text AS n FROM orders_view WHERE after_sale->>'status' = 'open'")).rows[0]!.n),
+      },
       gmv: { progressUsd: formatAmount(progress), tier, tierEndsAtUsd: formatAmount(tierUpperBound(tier)) },
       // 平台自己的账户：基金、经营预算、利润（恒为 0）、收款清算、外部对手方
       accounts: await balances(ctx, "a.code NOT LIKE '%:supplier:%' AND a.code NOT LIKE '%:buyer:%' AND a.code NOT LIKE '%:carrier:%' AND a.asset <> 'MAOCOIN'"),
@@ -141,16 +145,20 @@ export const adminOrders = defineOperation({
   id: "admin.orders",
   kind: "query",
   audience: ["admin"],
-  summary: { en: "All orders, newest first, optionally by status.", zh: "全部订单，最新的在前，可按状态筛选。" },
+  summary: { en: "All orders, newest first, optionally by status (status after_sale = orders with an open after-sales request).", zh: "全部订单，最新的在前，可按状态筛选（after_sale 表示有未处理售后申请的订单）。" },
   input: z.object({ status: z.string().max(20).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) }),
   output: z.object({
-    items: z.array(z.object({ orderId: id, status: z.string(), market: z.string(), totalUsd: z.string(), refundedUsd: z.string(), suppliers: z.number(), placedAt: z.string() })),
+    items: z.array(
+      z.object({ orderId: id, status: z.string(), market: z.string(), totalUsd: z.string(), refundedUsd: z.string(), suppliers: z.number(), placedAt: z.string(), afterSaleOpen: z.boolean() }),
+    ),
   }),
   async handler(input, ctx) {
     const { rows } = await ctx.db().query<Record<string, unknown>>(
-      `SELECT o.id, o.status, o.market, o.totals, o.refunds, o.placed_at,
+      `SELECT o.id, o.status, o.market, o.totals, o.refunds, o.placed_at, coalesce(o.after_sale->>'status', '') = 'open' AS after_sale_open,
               (SELECT count(*) FROM order_suppliers s WHERE s.order_id = o.id)::int AS suppliers
-         FROM orders_view o WHERE ($1::text IS NULL OR o.status = $1) ORDER BY o.updated_seq DESC LIMIT $2`,
+         FROM orders_view o
+        WHERE ($1::text IS NULL OR ($1 = 'after_sale' AND coalesce(o.after_sale->>'status', '') = 'open') OR o.status = $1)
+        ORDER BY o.updated_seq DESC LIMIT $2`,
       [input.status ?? null, input.limit],
     );
     return {
@@ -162,6 +170,7 @@ export const adminOrders = defineOperation({
         refundedUsd: formatAmount(j<{ amountUsd: string }[]>(o.refunds ?? []).reduce((t, r) => t + parseAmount(String(r.amountUsd)), 0n)),
         suppliers: Number(o.suppliers),
         placedAt: iso(o.placed_at)!,
+        afterSaleOpen: Boolean(o.after_sale_open),
       })),
     };
   },

@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { acct, posted, readBalance, verifyLog, type Actor, type Db } from "@maollar/core";
 import { loadMigrationStatements } from "@maollar/db/migrations";
-import { formatAmount } from "@maollar/shared";
+import { formatAmount, parseAmount } from "@maollar/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   autoConfirmDeliveries,
@@ -167,22 +167,25 @@ describe("orders", () => {
     // 两单都没确认收货：全部压着，一分都不能付
     expect(await settleable(db, account)).toEqual({ owed: 28750000000n, held: 28750000000n, payable: 0n });
     await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "1.00", usdSpent: "0.14" }), "INVALID_STATE");
-    // a 发货并确认收货：a 的 185 元可付，b 的仍压着
+    // a 发货并确认收货：售后期（15 天）内仍压着；过了售后期 a 的 185 元可付，b 的仍压着
     await orders.markShipped(db, boss, { orderId: a, supplierId, carrier: "YunExpress", trackingNumber: "YT9" });
     await orders.confirmDelivery(db, buyer, { orderId: a });
-    expect((await settleable(db, account)).payable).toBe(18500000000n);
-    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "185.01", usdSpent: "25.60" }), "INVALID_STATE");
-    await rejects(settle.record(db, boss, { supplierId, currency: "CNY", amount: "10", usdSpent: "1.40" }), "FORBIDDEN");
-    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "10" }), "INCOMPLETE");
+    expect((await settleable(db, account)).payable).toBe(0n);
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "1.00", usdSpent: "0.14" }), "INVALID_STATE");
+    const later = new Date(Date.now() + 16 * 86_400_000);
+    expect((await settleable(db, account, later)).payable).toBe(18500000000n);
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "185.01", usdSpent: "25.60" }, { now: later }), "INVALID_STATE");
+    await rejects(settle.record(db, boss, { supplierId, currency: "CNY", amount: "10", usdSpent: "1.40" }, { now: later }), "FORBIDDEN");
+    await rejects(settle.record(db, admin, { supplierId, currency: "CNY", amount: "10" }, { now: later }), "INCOMPLETE");
     // 同时登记两笔 100：应付余额够付两笔，但可付的只有 185，只能成功一笔（可付金额在写入事务里、拿到锁之后才核对）
     const both = await Promise.allSettled([
-      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0001", note: "first payout" }),
-      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0002" }),
+      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0001", note: "first payout" }, { now: later }),
+      settle.record(db, admin, { supplierId, currency: "CNY", amount: "100", usdSpent: "13.90", provider: "bank", reference: "HSBC-0002" }, { now: later }),
     ]);
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason.code).toBe("INVALID_STATE");
     const { batchId } = (both.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ batchId: string }>).value;
-    expect(await settleable(db, account)).toEqual({ owed: 18750000000n, held: 10250000000n, payable: 8500000000n });
+    expect(await settleable(db, account, later)).toEqual({ owed: 18750000000n, held: 10250000000n, payable: 8500000000n });
     expect(formatAmount(posted(await readBalance(db, acct.profit)))).toBe("0.00000000");
     const list = await listSettlements(db);
     expect(list).toEqual([
@@ -194,6 +197,60 @@ describe("orders", () => {
     expect(list[0]!.reference).toMatch(/^HSBC-000[12]$/);
     expect((await verifyLog(db)).problems).toEqual([]);
     void b;
+  });
+
+  it("handles after-sales requests: one at a time, holds auto-confirm and payouts, closes by rejection or withdrawal", async () => {
+    const { supplierId, boss, skuId } = await listed();
+    const { orderId } = await orders.place(db, buyer, { items: [{ skuId, qty: 2 }], shipTo: address });
+    const s0 = await getOrder(db, orderId);
+    await domainKernel.commit(db, {
+      streamType: "order",
+      streamId: orderId,
+      expectedVersion: s0.version,
+      type: "PaymentCaptured",
+      public: { orderId, buyerRef: "byr_alice", provider: "stripe", amountUsd: s0.placed!.totals.totalUsd, providerFeeUsd: "1.00", eligibleUsd: s0.placed!.totals.itemsUsd, payables: payablesFor(s0.placed!).payables } as never,
+      actor: { kind: "provider", id: "stripe" },
+    });
+    const total = s0.placed!.totals.totalUsd;
+    const ask = (over: Record<string, unknown> = {}) => orders.requestRefund(db, buyer, { orderId, reason: "damaged", amountUsd: "5.00", description: "cup arrived cracked", photos: ["a".repeat(64)], ...over } as never);
+
+    // 只有买家本人能申请，AI 和商家都不行；金额不能超过实付
+    const ai: Actor = { kind: "agent", id: "agt_1", onBehalfOf: "buyer:byr_alice", mandateId: "mdt_1" } as Actor;
+    await rejects(orders.requestRefund(db, ai, { orderId, reason: "damaged", amountUsd: "5.00", description: "x" }), "FORBIDDEN");
+    await rejects(orders.requestRefund(db, boss, { orderId, reason: "damaged", amountUsd: "5.00", description: "x" }), "FORBIDDEN");
+    await rejects(ask({ amountUsd: formatAmount(parseAmount(total) + 1n) }), "INCOMPLETE");
+
+    // 发货后申请：期间不自动确认收货，应付压着；同一时间只能有一个申请
+    await orders.markShipped(db, boss, { orderId, supplierId, carrier: "YunExpress", trackingNumber: "YT7" });
+    const { requestId } = await ask();
+    await rejects(ask(), "INVALID_STATE");
+    const farFuture = new Date(Date.now() + 365 * 86_400_000);
+    expect((await autoConfirmDeliveries(db, domainKernel, { now: farFuture })).due).toEqual([]);
+    expect((await settleable(db, `CNY:supplier:${supplierId}:payable`, farFuture)).payable).toBe(0n);
+    const row = async () => (await db.query<{ after_sale: Record<string, unknown> }>("SELECT after_sale FROM orders_view WHERE id = $1", [orderId])).rows[0]!.after_sale;
+    expect(await row()).toMatchObject({ requestId, status: "open", reason: "damaged", amountUsd: "5.00000000", photos: ["a".repeat(64)] });
+    // 说明文字只进私密部分
+    expect(JSON.stringify((await db.query("SELECT public FROM events WHERE type = 'RefundRequested'")).rows)).not.toMatch(/cracked/);
+
+    // 商家表态；别的商家不行
+    await rejects(orders.answerRefundRequest(db, { kind: "supplier", id: "sup_other" }, { orderId, requestId, supplierId: "sup_other", stance: "accept" }), "FORBIDDEN");
+    await orders.answerRefundRequest(db, boss, { orderId, requestId, supplierId, stance: "dispute", note: "photo shows a different cup" });
+    expect(await row()).toMatchObject({ answers: [expect.objectContaining({ supplierId, stance: "dispute" })] });
+
+    // 平台驳回必须写理由；买家不能驳回，管理员不能替买家撤回
+    await rejects(orders.closeRefundRequest(db, admin, { orderId, requestId, outcome: "rejected" }), "INCOMPLETE");
+    await rejects(orders.closeRefundRequest(db, buyer, { orderId, requestId, outcome: "rejected", note: "no" }), "FORBIDDEN");
+    await rejects(orders.closeRefundRequest(db, admin, { orderId, requestId, outcome: "withdrawn" }), "FORBIDDEN");
+    await orders.closeRefundRequest(db, admin, { orderId, requestId, outcome: "rejected", note: "The photo shows a different item." });
+    expect(await row()).toMatchObject({ status: "closed", outcome: "rejected" });
+    expect((await autoConfirmDeliveries(db, domainKernel, { now: farFuture, dryRun: true })).due).toHaveLength(1);
+
+    // 确认收货后售后期内还能申请，买家可以撤回；过了售后期不能再申请
+    await orders.confirmDelivery(db, buyer, { orderId });
+    const again = await ask({ reason: "missing_parts" });
+    await orders.closeRefundRequest(db, buyer, { orderId, requestId: again.requestId, outcome: "withdrawn" });
+    await rejects(orders.requestRefund(db, buyer, { orderId, reason: "other", amountUsd: "1.00", description: "late" }, { now: new Date(Date.now() + 16 * 86_400_000) }), "INVALID_STATE");
+    expect((await verifyLog(db)).problems).toEqual([]);
   });
 
   it("lets a buyer's AI place an order but only the buyer confirm delivery", async () => {

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { command, explain, query } from "../api";
+import { command, explain, privateFileUrl, query } from "../api";
 import { useCounts } from "../components/Layout";
 import { LIABILITY, MARKET, ORDER_STATUS } from "../labels";
 import { money, Tag, useLoad, usd, when } from "../util";
@@ -29,13 +29,125 @@ type Order = {
   shipTo: { name: string; line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string; phone?: string; email?: string } | null;
   placedAt: string;
   autoConfirmAt?: string | null;
+  afterSaleUntil?: string | null;
+  afterSale?: AfterSale | null;
 };
+
+type AfterSale = {
+  requestId: string;
+  status: "open" | "closed";
+  reason: string;
+  amountUsd: string;
+  description: string | null;
+  photos: string[];
+  at: string;
+  answers: { supplierId: string; stance: string; note: string | null; at: string }[];
+  outcome: string | null;
+  note: string | null;
+  closedAt: string | null;
+};
+
+export const REFUND_REASON: Record<string, string> = {
+  not_received: "没收到货",
+  damaged: "商品破损",
+  wrong_item: "发错货",
+  not_as_described: "与描述不符",
+  missing_parts: "缺件",
+  changed_mind: "不想要了",
+  other: "其他",
+};
+const OUTCOME: Record<string, string> = { refunded: "已退款", rejected: "平台已驳回", withdrawn: "买家已撤回" };
+
+/** 私有照片（需要登录才能取）：取回后用本地地址显示 */
+function PrivatePhoto({ sha }: { sha: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let u: string | null = null;
+    void privateFileUrl(sha).then((x) => setUrl((u = x)));
+    return () => {
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [sha]);
+  return url ? (
+    <a href={url} target="_blank" rel="noreferrer">
+      <img src={url} alt="买家照片" className="as-photo" />
+    </a>
+  ) : (
+    <span className="as-photo empty" />
+  );
+}
+
+/** 买家的售后申请：原因、金额、说明、照片、商家意见；未结束时可以驳回（退款用下面的退款表单，退款后申请自动结束） */
+function AfterSalePanel({ a, orderId, supplierName, onDone }: { a: AfterSale; orderId: string; supplierName(id: string): string; onDone(): Promise<void> }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function reject(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await command("orders.rejectRefundRequest", { orderId, requestId: a.requestId, note: note.trim() });
+      await onDone();
+    } catch (err) {
+      setError(explain(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className={`panel${a.status === "open" ? " warn" : ""}`}>
+      <h3>售后申请 {a.status === "open" ? <span className="tag warn">待处理</span> : <span className="tag">{OUTCOME[a.outcome ?? ""] ?? a.outcome}</span>}</h3>
+      <dl className="kv" style={{ marginTop: "0.5rem" }}>
+        <dt>原因</dt>
+        <dd>{REFUND_REASON[a.reason] ?? a.reason}</dd>
+        <dt>申请金额</dt>
+        <dd className="num">{usd(a.amountUsd)}</dd>
+        <dt>时间</dt>
+        <dd>{when(a.at)}</dd>
+      </dl>
+      {a.description && <p style={{ whiteSpace: "pre-wrap", marginTop: "0.5rem" }}>{a.description}</p>}
+      {a.photos.length > 0 && (
+        <div className="as-photos">
+          {a.photos.map((p) => (
+            <PrivatePhoto key={p} sha={p} />
+          ))}
+        </div>
+      )}
+      {a.answers.map((x) => (
+        <p key={x.at} className="small" style={{ marginTop: "0.5rem" }}>
+          <strong>{supplierName(x.supplierId)}</strong>：{x.stance === "accept" ? "同意退款" : "有异议"}
+          {x.note && <>。{x.note}</>}
+        </p>
+      ))}
+      {a.status === "open" && a.answers.length === 0 && <p className="xs muted">商家还没表态。</p>}
+      {a.status === "closed" && a.note && (
+        <p className="small" style={{ marginTop: "0.5rem" }}>
+          处理说明：{a.note}
+        </p>
+      )}
+      {a.status === "open" && (
+        <form onSubmit={reject} style={{ marginTop: "0.75rem" }}>
+          <p className="xs muted">同意退款：在下面的退款表单里判定责任方并退款（金额已按申请填好），申请会自动结束。不同意：写明理由驳回，买家能看到。</p>
+          <label htmlFor="as-note">驳回理由（买家能看到）</label>
+          <textarea id="as-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+          <button className="quiet" disabled={busy || note.trim().length < 5}>
+            {busy ? "正在驳回…" : "驳回申请"}
+          </button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
 
 function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>; supplierName(id: string): string }) {
   const refunded = o.refunds.reduce((t, r) => t + Number(r.amountUsd), 0);
   const left = Math.max(0, Number(o.payment?.amountUsd ?? 0) - refunded);
   const suppliers = [...new Set(o.lines.map((l) => l.supplierId))];
-  const [amount, setAmount] = useState(left.toFixed(2));
+  // 有未处理的售后申请时，金额默认按申请填
+  const asked = o.afterSale?.status === "open" ? Math.min(left, Number(o.afterSale.amountUsd)) : left;
+  const [amount, setAmount] = useState(asked.toFixed(2));
   const [liability, setLiability] = useState<"buyer" | "supplier" | "platform">("supplier");
   const [promise, setPromise] = useState(false);
   const [supplierId, setSupplierId] = useState(suppliers[0] ?? "");
@@ -240,6 +352,7 @@ export function OrderDetail() {
           )}
         </div>
         <aside>
+          {o.afterSale && <AfterSalePanel a={o.afterSale} orderId={o.orderId} supplierName={supplier} onDone={async () => (await reload(), await refreshCounts())} />}
           {canRefund ? (
             <Refund o={o} supplierName={supplier} onDone={async () => (await reload(), await refreshCounts())} />
           ) : (

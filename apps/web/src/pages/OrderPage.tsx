@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError, command, query, type Order, type Product } from "../api";
+import { AfterSale } from "../components/AfterSale";
 import { optionLabel, sized } from "../format";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../messages";
@@ -228,6 +229,7 @@ export function OrderPage() {
               </p>
             )}
           </div>
+          <AfterSale o={o} onChange={load} />
         </aside>
       </div>
     </>
