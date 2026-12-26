@@ -432,13 +432,28 @@ export const ordersRefund = defineOperation({
     unconditionalPromise: z.boolean().optional(),
     supplierId: id.optional(),
     reason: z.string().max(200).optional(),
+    confirmRepeat: z.boolean().optional().describe("Needed to refund again the same amount and liability within 10 minutes (guards against double clicks)"),
   }),
   output: z.object({ seq: z.number().int(), toBuyerUsd: z.string(), providerRefund: z.object({ refundId: z.string(), status: z.string() }).nullable() }),
   async handler(input, ctx) {
     const stripe = ctx.services.stripe;
     const { order } = await canSee(ctx, input.orderId);
     const payment = parse<{ provider: string; providerRef: string | null } | null>(order.payment);
-    const r = await refundOrder(ctx.db(), domainKernel, ctx.actor!, input, key(ctx));
+    // 防误操作：10 分钟内同一订单、同样金额和责任方的退款，必须明确确认才再退（2026-12-26 预览环境连点退了 4 次）
+    // 同一个幂等键的重发（例如超时后重试）不算重复退款，交给内核返回原结果
+    const replay = ctx.idempotencyKey
+      ? (await ctx.db().query("SELECT 1 FROM events WHERE idempotency_scope = $1 AND idempotency_key = $2", [`${ctx.actor!.kind}:${ctx.actor!.id}`, ctx.idempotencyKey])).rows.length > 0
+      : false;
+    if (!input.confirmRepeat && !replay) {
+      const recent = parse<{ at: string; amountUsd: string; liability: string }[]>(order.refunds ?? []).find(
+        (x) => x.liability === input.liability && Number(x.amountUsd) === Number(input.amountUsd) && Date.now() - Date.parse(x.at) < 10 * 60_000,
+      );
+      if (recent) {
+        throw new ApiError(409, "DUPLICATE_REFUND", `the same refund (${input.amountUsd} USD, ${input.liability}) was made at ${recent.at}; send confirmRepeat: true if you really mean to refund again`);
+      }
+    }
+    const { confirmRepeat: _repeat, ...refundInput } = input;
+    const r = await refundOrder(ctx.db(), domainKernel, ctx.actor!, refundInput, key(ctx));
     // 有未结束的售后申请：退款即处理结果，申请记为已退款（失败不影响退款，管理员可再驳回或买家撤回）
     const open = parse<{ requestId: string; status: string } | null>(order.after_sale);
     if (open?.status === "open") {

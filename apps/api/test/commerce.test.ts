@@ -273,6 +273,14 @@ describe("buying end to end", () => {
     expect(after).toMatchObject({ status: "closed", outcome: "refunded", note: "Damaged in transit, factory agreed" });
     expect(refundsAt.pi_1).toEqual([500]);
 
+    // 连点：10 分钟内同样金额、同样责任方的退款被拦下，明确确认才再退（2026-12-26 预览环境退了 4 次）
+    const again = await call(admin, "orders.refund", { orderId, amountUsd: "5.00", liability: "supplier", supplierId, reason: "Damaged in transit, factory agreed" });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("DUPLICATE_REFUND");
+    expect(refundsAt.pi_1).toEqual([500]);
+    expect((await call(admin, "orders.refund", { orderId, amountUsd: "5.00", liability: "supplier", supplierId, confirmRepeat: true })).status).toBe(200);
+    expect(refundsAt.pi_1).toEqual([500, 500]);
+
     // 可以再申请一次，平台驳回要写理由，买家能看到
     const second = (await call(alice, "orders.requestRefund", { orderId, reason: "other", amountUsd: "1.00", description: "lid is loose" })).body.requestId as string;
     expect((await call(admin, "orders.rejectRefundRequest", { orderId, requestId: second, note: "" })).status).toBe(400);

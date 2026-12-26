@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { command, explain, privateFileUrl, query } from "../api";
+import { ApiError, command, explain, privateFileUrl, query } from "../api";
 import { useCounts } from "../components/Layout";
 import { LIABILITY, MARKET, ORDER_STATUS } from "../labels";
 import { money, Tag, useLoad, usd, when } from "../util";
@@ -158,8 +158,12 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(e: FormEvent) {
+  const LIAB_TEXT: Record<string, string> = { buyer: "买家", supplier: "商家", platform: "平台" };
+  async function submit(e: FormEvent, confirmRepeat = false) {
     e.preventDefault();
+    const n = Number(amount).toFixed(2);
+    // 退款不能撤回：提交前再确认一次金额和责任方
+    if (!confirmRepeat && !window.confirm(`确认退给买家 $${n}？\n责任方：${LIAB_TEXT[liability]}\n退款提交后不能撤回。`)) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -168,18 +172,29 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
         "orders.refund",
         {
           orderId: o.orderId,
-          amountUsd: Number(amount).toFixed(2),
+          amountUsd: n,
           liability,
           ...(liability === "buyer" && promise ? { unconditionalPromise: true } : {}),
           ...((liability === "supplier" || (liability === "buyer" && promise)) && supplierId ? { supplierId } : {}),
           ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(confirmRepeat ? { confirmRepeat: true } : {}),
         },
         key,
       );
-      setResult(`已记账：退给买家 ${usd(r.toBuyerUsd)}${r.providerRefund ? `，Stripe 退款状态 ${r.providerRefund.status}` : "（支付渠道未退款：未配置或金额为 0）"}`);
+      setResult(`已退款：退给买家 ${usd(r.toBuyerUsd)}${r.providerRefund ? `，Stripe 退款状态 ${r.providerRefund.status}` : "（支付渠道未退款：未配置或金额为 0）"}。要再退一笔请重新填写金额。`);
+      // 清空金额：再点按钮不会重复退款，要再退必须重新填写
+      setAmount("");
+      setReason("");
       setKey(crypto.randomUUID());
       await onDone();
     } catch (err) {
+      // 10 分钟内同样的退款：服务器要求明确确认
+      if (err instanceof ApiError && err.code === "DUPLICATE_REFUND" && !confirmRepeat) {
+        setBusy(false);
+        if (window.confirm(`10 分钟内已经退过一笔同样的款（$${n}，${LIAB_TEXT[liability]}责任）。\n确定要再退一次吗？`)) return submit(e, true);
+        setError("没有重复退款。");
+        return;
+      }
       setError(explain(err));
       await onDone();
     } finally {
