@@ -237,22 +237,48 @@ for (const [app, pkg, extra] of FRONTENDS) {
     wrangler(["deploy", "-c", configPath]);
   } catch (err) {
     if (!domains.length) throw err;
-    // 绑域名失败（多半是 API 令牌缺少该域名的 Workers Routes / DNS 编辑权限）：先不绑域名部署，部署不中断
-    delete config.routes;
-    writeFileSync(configPath, JSON.stringify(config, null, 2));
-    wrangler(["deploy", "-c", configPath]);
-    if (app === "admin" && apiConfig.vars.ADMIN_PASSKEY_REQUIRED === "true") {
+    // 一起绑失败：逐个试，绑得上的留下，一个域名出问题不连累其他域名（例如新加的 maollar.com 还被旧官网占着时，shop.maollar.com 照常可用）
+    const bound = [];
+    for (const d of domains) {
+      config.routes = [...bound, d].map((pattern) => ({ pattern, custom_domain: true }));
+      writeFileSync(configPath, JSON.stringify(config, null, 2));
+      try {
+        wrangler(["deploy", "-c", configPath]);
+        bound.push(d);
+      } catch {
+        console.warn(`::warning::${d} 没能绑定到 ${NAMES[app]}`);
+      }
+    }
+    if (bound.length < domains.length) {
+      config.routes = bound.map((pattern) => ({ pattern, custom_domain: true }));
+      if (!bound.length) delete config.routes;
+      writeFileSync(configPath, JSON.stringify(config, null, 2));
+      wrangler(["deploy", "-c", configPath]);
+    }
+    const failed = domains.filter((d) => !bound.includes(d));
+    if (app === "admin" && failed.length && apiConfig.vars.ADMIN_PASSKEY_REQUIRED === "true") {
       // 后台没绑上自有域名，通行密钥用不了：关掉强制并重新部署接口（密钥在接口上保留，不用重设）
       apiConfig.vars.ADMIN_PASSKEY_REQUIRED = "false";
       writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
       wrangler(["deploy", "-c", apiConfigPath]);
       notes.push(`⚠️ 后台没能绑定 ${ADMIN_DOMAIN}，管理员暂不强制通行密钥（docs/07 B48）。`);
     }
-    notes.push(
-      `⚠️ ${domains.join("、")} 没能由部署脚本绑定（见上面 wrangler 的报错）。已在 Cloudflare 控制台手动绑过的不受影响；` +
-        `还没绑的在 Workers & Pages → ${NAMES.web} → Settings → Domains & Routes → Add → Custom domain 添加` +
-        `（域名已有 DNS 记录时先到 maollar.com 的 DNS 里删掉）；或给 API 令牌加上该域名的 Workers Routes 和 DNS 编辑权限。`,
-    );
+    if (app === "web" && failed.includes(domains[0])) {
+      // 主域名没绑上：付款后的跳转、AI 授权页改用第一个绑上的域名，免得跳到别的网站
+      const fallback = bound[0] ? `https://${bound[0]}` : URLS.web;
+      apiConfig.vars.CHECKOUT_SUCCESS_URL = `${fallback}/orders/{orderId}?paid=1`;
+      apiConfig.vars.CHECKOUT_CANCEL_URL = `${fallback}/orders/{orderId}`;
+      apiConfig.vars.CONSENT_URL = `${fallback}/authorize`;
+      writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
+      wrangler(["deploy", "-c", apiConfigPath]);
+      notes.push(`⚠️ 主域名 ${domains[0]} 没绑上，付款跳转和 AI 授权页暂用 ${fallback}。`);
+    }
+    if (failed.length) {
+      notes.push(
+        `⚠️ ${failed.join("、")} 没能由部署脚本绑定（见上面 wrangler 的报错）。` +
+          `常见原因：域名还挂在别的 Pages 项目或 Worker 上，或已有 DNS 记录（先在 Cloudflare 里移除）；或 API 令牌缺少该域名的 Workers Routes 和 DNS 编辑权限。`,
+      );
+    }
   }
 }
 
