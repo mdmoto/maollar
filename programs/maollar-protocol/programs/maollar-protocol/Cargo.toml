@@ -1,0 +1,38 @@
+[package]
+name = "maollar-protocol"
+version = "1.0.0"
+description = "Maollar on-chain program: capped MAO issuance, sequenced exchange, fee burn"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "maollar_protocol"
+
+[features]
+default = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "=1.2.2"
+anchor-spl = { version = "=1.2.2", features = ["token_2022", "token_2022_extensions"] }
+
+[dev-dependencies]
+litesvm = "=0.16.0"
+solana-address = { version = "~2.6.1", features = ["curve25519"] }
+solana-keypair = "3.1.2"
+solana-signer = "3.0.1"
+solana-instruction = "~3.4.0"
+solana-message = "4.2.4"
+solana-transaction = "4.1.5"
+solana-account = "4.3.0"
+sha2 = "0.10"
+solana-clock = "~3.1.1"
+solana-transaction-error = "~3.3.1"
