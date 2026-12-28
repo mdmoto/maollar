@@ -102,8 +102,10 @@ export function ProductSlip() {
     }
   }
 
+  // 下架先在页面里确认（不用浏览器弹窗：弹窗可能被屏蔽，点了没反应）
+  const [confirmDelist, setConfirmDelist] = useState(false);
   async function toggleListing(listed: boolean) {
-    if (listed && !window.confirm("下架后买家看不到这件商品，也不能下单；已经下的订单照常发货。确定下架？")) return;
+    setConfirmDelist(false);
     setWorking(true);
     setError(null);
     try {
@@ -149,9 +151,21 @@ export function ProductSlip() {
       {(product.status === "approved" || product.status === "delisted") && (
         <p className="notice">
           {product.status === "approved" ? "正在销售。暂时不想卖可以下架，随时能重新上架。" : "已下架，买家看不到。内容没改过的话可以直接重新上架。"}{" "}
-          <button type="button" className="quiet" disabled={working} onClick={() => void toggleListing(product.status === "approved")}>
-            {product.status === "approved" ? "下架" : "重新上架"}
-          </button>
+          {confirmDelist ? (
+            <>
+              下架后买家看不到这件商品，也不能下单；已经下的订单照常发货。{" "}
+              <button type="button" disabled={working} onClick={() => void toggleListing(true)}>
+                确定下架
+              </button>{" "}
+              <button type="button" className="quiet" disabled={working} onClick={() => setConfirmDelist(false)}>
+                取消
+              </button>
+            </>
+          ) : (
+            <button type="button" className="quiet" disabled={working} onClick={() => (product.status === "approved" ? setConfirmDelist(true) : void toggleListing(false))}>
+              {product.status === "approved" ? "下架" : "重新上架"}
+            </button>
+          )}
         </p>
       )}
       {error && <p className="error" role="alert">{error}</p>}

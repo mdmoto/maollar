@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { command, query } from "../api";
+import { ConfirmBar } from "../components/ConfirmBar";
 import { useCounts } from "../components/Layout";
 import { Decide } from "../components/Decide";
 import { EVIDENCE_KINDS, FACT_NAMES, PRODUCT_REASONS, PRODUCT_STATUS, PROVENANCE, UNITS } from "../labels";
@@ -43,8 +44,9 @@ function ListingToggle({ productId, listed, onDone }: { productId: string; liste
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   async function go() {
-    if (listed && !window.confirm("下架后买家看不到这件商品，也不能下单。已有订单不受影响。确定下架？")) return;
+    setConfirming(false);
     setBusy(true);
     setErr(null);
     try {
@@ -59,9 +61,13 @@ function ListingToggle({ productId, listed, onDone }: { productId: string; liste
   return (
     <div style={{ marginTop: "0.75rem" }} className="stack">
       {listed && <input placeholder="下架原因（选填，会写进账本）" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />}
-      <button type="button" className={listed ? "quiet" : ""} disabled={busy} onClick={() => void go()}>
-        {listed ? "下架" : "重新上架"}
-      </button>
+      {confirming ? (
+        <ConfirmBar message="下架后买家看不到这件商品，也不能下单。已有订单不受影响。确定下架？" confirmLabel="确定下架" busy={busy} onConfirm={() => void go()} onCancel={() => setConfirming(false)} />
+      ) : (
+        <button type="button" className={listed ? "quiet" : ""} disabled={busy} onClick={() => (listed ? setConfirming(true) : void go())}>
+          {listed ? "下架" : "重新上架"}
+        </button>
+      )}
       {err && <p className="error">{err}</p>}
     </div>
   );

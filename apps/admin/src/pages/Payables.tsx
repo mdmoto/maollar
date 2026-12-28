@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { command, explain, query } from "../api";
+import { ConfirmBar } from "../components/ConfirmBar";
 import { money, useLoad, usd, when } from "../util";
 
 type Item = { account: string; asset: string; posted: string; pending: string; party: string; name: string | null; held: string; payableNow: string };
@@ -36,9 +37,12 @@ function RecordPayout({ item, onDone, onCancel }: { item: Item; onDone(msg: stri
   const n = Number(amount);
   const ok = n > 0 && n <= max + 0.0001 && (!cny || Number(usdSpent) > 0);
 
-  async function submit(e: FormEvent) {
+  const [confirming, setConfirming] = useState(false);
+  function submit(e: FormEvent) {
     e.preventDefault();
-    if (!window.confirm(`确认已经付给 ${partyName(item)} ${money(n.toFixed(2), item.asset)}？\n登记后只能另记调整，不能删除。`)) return;
+    setConfirming(true);
+  }
+  async function record() {
     setBusy(true);
     setError(null);
     try {
@@ -58,6 +62,7 @@ function RecordPayout({ item, onDone, onCancel }: { item: Item; onDone(msg: stri
       );
       await onDone(`已登记 ${r.batchId}：付给 ${partyName(item)} ${money(n.toFixed(2), item.asset)}`);
     } catch (err) {
+      setConfirming(false);
       setError(explain(err));
       setBusy(false);
     }
@@ -92,7 +97,17 @@ function RecordPayout({ item, onDone, onCancel }: { item: Item; onDone(msg: stri
         <input id="pay-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
       </div>
       <div style={{ display: "flex", gap: "0.5rem" }}>
-        <button disabled={busy || !ok}>{busy ? "正在登记…" : `登记已付 ${money((n || 0).toFixed(2), item.asset)}`}</button>
+        {confirming ? (
+          <ConfirmBar
+            message={`确认已经付给 ${partyName(item)} ${money((n || 0).toFixed(2), item.asset)}？\n登记后只能另记调整，不能删除。`}
+            confirmLabel="确认登记"
+            busy={busy}
+            onConfirm={() => void record()}
+            onCancel={() => setConfirming(false)}
+          />
+        ) : (
+          <button disabled={busy || !ok}>{`登记已付 ${money((n || 0).toFixed(2), item.asset)}`}</button>
+        )}
         <button type="button" className="quiet" onClick={onCancel} disabled={busy}>
           取消
         </button>

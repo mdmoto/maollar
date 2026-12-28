@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, command, explain, privateFileUrl, query } from "../api";
+import { ConfirmBar } from "../components/ConfirmBar";
 import { useCounts } from "../components/Layout";
 import { LIABILITY, MARKET, ORDER_STATUS } from "../labels";
 import { money, Tag, useLoad, usd, when } from "../util";
@@ -159,14 +160,18 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
   const [error, setError] = useState<string | null>(null);
 
   const LIAB_TEXT: Record<string, string> = { buyer: "买家", supplier: "商家", platform: "平台" };
-  async function submit(e: FormEvent, confirmRepeat = false) {
+  // 第一步点"退款"只出现确认条；在确认条里再点才真正退款（10 分钟内同样的退款会再确认一次）
+  const [confirming, setConfirming] = useState<{ repeat: boolean; text: string } | null>(null);
+  function submit(e: FormEvent) {
     e.preventDefault();
-    const n = Number(amount).toFixed(2);
-    // 退款不能撤回：提交前再确认一次金额和责任方
-    if (!confirmRepeat && !window.confirm(`确认退给买家 $${n}？\n责任方：${LIAB_TEXT[liability]}\n退款提交后不能撤回。`)) return;
-    setBusy(true);
     setError(null);
     setResult(null);
+    setConfirming({ repeat: false, text: `确认退给买家 $${Number(amount).toFixed(2)}？\n责任方：${LIAB_TEXT[liability]}。退款提交后不能撤回。` });
+  }
+  async function doRefund(confirmRepeat: boolean) {
+    const n = Number(amount).toFixed(2);
+    setBusy(true);
+    setError(null);
     try {
       const r = await command<{ toBuyerUsd: string; providerRefund: { status: string } | null }>(
         "orders.refund",
@@ -181,6 +186,7 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
         },
         key,
       );
+      setConfirming(null);
       setResult(`已退款：退给买家 ${usd(r.toBuyerUsd)}${r.providerRefund ? `，Stripe 退款状态 ${r.providerRefund.status}` : "（支付渠道未退款：未配置或金额为 0）"}。要再退一笔请重新填写金额。`);
       // 清空金额：再点按钮不会重复退款，要再退必须重新填写
       setAmount("");
@@ -188,15 +194,13 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
       setKey(crypto.randomUUID());
       await onDone();
     } catch (err) {
-      // 10 分钟内同样的退款：服务器要求明确确认
       if (err instanceof ApiError && err.code === "DUPLICATE_REFUND" && !confirmRepeat) {
-        setBusy(false);
-        if (window.confirm(`10 分钟内已经退过一笔同样的款（$${n}，${LIAB_TEXT[liability]}责任）。\n确定要再退一次吗？`)) return submit(e, true);
-        setError("没有重复退款。");
-        return;
+        setConfirming({ repeat: true, text: `10 分钟内已经退过一笔同样的款（$${n}，${LIAB_TEXT[liability]}责任）。\n确定要再退一次吗？` });
+      } else {
+        setConfirming(null);
+        setError(explain(err));
+        await onDone();
       }
-      setError(explain(err));
-      await onDone();
     } finally {
       setBusy(false);
     }
@@ -241,7 +245,17 @@ function Refund({ o, onDone, supplierName }: { o: Order; onDone(): Promise<void>
         <label htmlFor="why">原因（记入公开账本前会去掉个人信息，可选）</label>
         <input id="why" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
       </div>
-      <button disabled={busy || !(Number(amount) > 0) || Number(amount) > left + 0.0001}>{busy ? "正在退款…" : `退款 ${usd(Number(amount) || 0)}`}</button>
+      {confirming ? (
+        <ConfirmBar
+          message={confirming.text}
+          confirmLabel={confirming.repeat ? "确定再退一次" : `确认退款 ${usd(Number(amount) || 0)}`}
+          busy={busy}
+          onConfirm={() => void doRefund(confirming.repeat)}
+          onCancel={() => setConfirming(null)}
+        />
+      ) : (
+        <button disabled={busy || !(Number(amount) > 0) || Number(amount) > left + 0.0001}>{`退款 ${usd(Number(amount) || 0)}`}</button>
+      )}
       {result && <p className="notice ok">{result}</p>}
       {error && <p className="error">{error}</p>}
       <p className="xs faint">支付渠道不退的手续费由经营预算承担。Maocoin 奖励照发，不扣回。</p>

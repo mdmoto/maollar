@@ -666,3 +666,22 @@ button.small {
 .as-photo.empty {
   background: var(--sheet);
 }
+
+/* 页面内确认条（代替浏览器弹窗，弹窗可能被屏蔽） */
+.confirm-bar {
+  border: 1px solid #e3b77a;
+  background: #fff8ec;
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.confirm-bar p {
+  margin: 0;
+  color: #5c3b0a;
+}
+.confirm-bar .row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { command, explain, query } from "../api";
 import { MARKET, ORDER_STATUS } from "../labels";
@@ -27,6 +28,7 @@ export function Orders() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") || undefined;
   const navigate = useNavigate();
+  const [dismissError, setDismissError] = useState<string | null>(null);
   const { data, error } = useLoad(() => query<{ items: Item[] }>("admin.orders", status ? { status } : {}), [status]);
   const failures = useLoad(() => query<{ items: { paymentRef: string; orderId: string | null; code: string; message: string; attempts: number; lastAt: string }[] }>("payments.failures", {}), []);
   return (
@@ -50,6 +52,7 @@ export function Orders() {
           <p className="xs muted">
             没能入账的付款：打开订单，用"向 Stripe 核对付款"重新入账。重复付款、订单取消后才到的付款，系统已自动整笔退回，看过点"知道了"。退款和 Stripe 对不上的，每天对账时会自动补退少退的部分；退多了的要到 Stripe 后台核对。
           </p>
+          {dismissError && <p className="error">{dismissError}</p>}
           <ul className="list">
             {failures.data.items.map((f) => (
               <li key={f.paymentRef}>
@@ -63,7 +66,7 @@ export function Orders() {
                       onClick={() =>
                         void command("payments.dismiss", { paymentRef: f.paymentRef })
                           .then(() => failures.reload())
-                          .catch((e) => window.alert(explain(e)))
+                          .catch((e) => setDismissError(explain(e)))
                       }
                     >
                       知道了
