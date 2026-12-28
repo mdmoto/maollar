@@ -71,6 +71,8 @@ type Env = {
   /** 兑换（docs/06 §13）：EXCHANGE_NETWORK = devnet 时开放；不设则关闭。主网需负责人单独确认后另行加入 */
   EXCHANGE_NETWORK?: string;
   MAO_MINT?: string;
+  /** 链上程序地址；MAO_RESERVE_ADDRESS 填程序的发放金库地址，MAO_HOT_ADDRESS 填兑换签名人地址（devnet-setup 输出） */
+  MAO_PROGRAM_ID?: string;
   MAO_RESERVE_ADDRESS?: string;
   MAO_HOT_ADDRESS?: string;
   /** "最少,单笔上限,每人每日,全平台每日"，例如 "1,5000,20000,1000000"（数额待定，docs/07 A26） */
@@ -106,6 +108,7 @@ function exchangeConfig(e: Env): Services["exchange"] {
     // 只认 devnet；任何其他值（包括主网）都视为关闭
     network: e.EXCHANGE_NETWORK === "devnet" ? "devnet" : null,
     mint: e.MAO_MINT ?? null,
+    programId: e.MAO_PROGRAM_ID ?? null,
     reserveAddress: e.MAO_RESERVE_ADDRESS ?? null,
     hotAddress: e.MAO_HOT_ADDRESS ?? null,
     limits: { minimum, perTx, perUserDay, platformDay },

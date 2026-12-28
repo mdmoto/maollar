@@ -52,6 +52,7 @@ export function testServices(
     exchange: {
       network: "localnet",
       mint: "MaoTestMint1111111111111111111111111111111",
+      programId: null,
       reserveAddress: null,
       hotAddress: null,
       limits: { minimum: "1", perTx: "5000", perUserDay: "8000", platformDay: "100000" },

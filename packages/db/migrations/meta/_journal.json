@@ -134,6 +134,13 @@
       "when": 1798281913286,
       "tag": "0018_after_sale",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798482009959,
+      "tag": "0019_payout_seq",
+      "breakpoints": true
     }
   ]
 }

@@ -77,11 +77,28 @@ cargo test             # 在 LiteSVM 里加载上面的 .so，跑 9 组测试
 
 ## 部署顺序（Devnet；主网需负责人确认）
 
-1. 生成程序密钥对，更新 `declare_id!`，然后 `cargo build-sbf`，再部署程序。主网上，升级权限交给多签。
-2. 创建 MAO（Token-2022），依次完成：
-   - 8 位小数，不设冻结权限；
-   - 转账费 0.5%，费率配置权限为空，提取权限设为 protocol 地址（由程序地址和种子 `protocol` 推出）；
-   - 铸出创世 1 亿枚到团队账户；
-   - 把铸币权限交给 protocol 地址。
-3. 由升级权限持有人调用 `initialize`，设定管理员（多签）、上报人、兑换签名人、守护人、等待期和兑换上限。
-4. 签名服务改为调用 `exchange`，定时调用 `harvest_and_burn`；接口在跨档时调用 `report_sales`（docs/07 清理顺序第 14 项）。
+在你自己的 Mac 终端运行（需要 Solana CLI；Claude 的环境连不上 Devnet）：
+
+```bash
+cd programs/maollar-protocol
+solana config set -u devnet
+solana-keygen new -o target/deploy/maollar_protocol-keypair.json   # 程序密钥对，只第一次；不进仓库
+./scripts/sync-program-id.sh                                        # 把程序地址写进代码
+cargo build-sbf
+solana program deploy target/deploy/maollar_protocol.so --program-id target/deploy/maollar_protocol-keypair.json
+cd ../..
+MAO_PROGRAM_ID=<上一步输出的程序地址> pnpm --filter @maollar/signer devnet:setup
+```
+
+`devnet:setup` 做的事：
+- 生成管理员、上报人、兑换签名人、守护人、创世持有人的 Devnet 钥匙（放在 `apps/signer/.devnet/`，不进仓库）；
+- 按程序要求创建 MAO：铸出创世 1 亿枚，把铸币权限交给程序；
+- 用你的 CLI 钥匙（即升级权限）调用 `initialize`；
+- 打印接口和签名服务的配置。
+
+之后的事由签名服务完成（`apps/signer/src/run.ts`）：
+- 兑换调用 `exchange`；
+- 账本进入新档位时 `report_sales`，等待期过后 `confirm_report`、`mint_next_tier`；
+- 每天 `harvest_and_burn`，并把每次销毁记进公开账本。
+
+主网时，升级权限和管理员都换成多签，部署步骤另行确认。

@@ -18,13 +18,14 @@ type Summary = {
   exchange: {
     network: string | null;
     mint: string | null;
+    programId: string | null;
     reserveAddress: string | null;
     hotAddress: string | null;
     paused: boolean;
     pausedReason: string | null;
     pausedAt: string | null;
     limits: { minimum: string; perTx: string; perUserDay: string; platformDay: string };
-    reconciliation: { at: string; ok: boolean; mintSupply: string; reserveBalance: string; hotBalance: string; ledgerOnchain: string; detail: { problems?: string[] } } | null;
+    reconciliation: { at: string; ok: boolean; mintSupply: string; reserveBalance: string; hotBalance: string; ledgerOnchain: string; detail: { problems?: string[]; program?: { tiersMinted: number; totalBurned: string } } } | null;
   };
   log: { size: number; rootHash: string | null; signedAt: string | null };
   priceShown: boolean;
@@ -70,14 +71,17 @@ const T = {
     limits: "Limits",
     limitsText: "{min}–{perTx} per exchange · {perDay} per person per 24 h · {platform} for everyone per 24 h",
     mint: "MAO mint address",
-    reserve: "Reserve wallet",
-    hot: "Payout wallet",
+    program: "On-chain program",
+    reserve: "Distribution vault (controlled by the program)",
+    hot: "Exchange signer",
     recon: "Last reconciliation",
     reconOk: "Chain and ledger agree",
     reconBad: "Mismatch: exchange paused",
     supply: "On-chain supply",
-    reserveBal: "Reserve balance",
-    hotBal: "Payout wallet balance",
+    reserveBal: "Distribution vault balance",
+    hotBal: "Transfer fees waiting to be burned",
+    burned: "Burned so far (0.5% transfer fees)",
+    chainTiers: "Tiers minted by the program",
     ledgerOnchain: "Ledger: exchanged",
     recent: "Recent exchanges",
     none: "No exchanges yet.",
@@ -142,14 +146,17 @@ const T = {
     limits: "上限",
     limitsText: "单笔 {min}–{perTx} · 每人 24 小时 {perDay} · 全平台 24 小时 {platform}",
     mint: "MAO 合约（mint）地址",
-    reserve: "储备钱包",
-    hot: "发放钱包",
+    program: "链上程序",
+    reserve: "发放金库（由链上程序控制）",
+    hot: "兑换签名人",
     recon: "最近一次对账",
     reconOk: "链上与账本一致",
     reconBad: "不一致，兑换已暂停",
     supply: "链上总量",
-    reserveBal: "储备余额",
-    hotBal: "发放钱包余额",
+    reserveBal: "发放金库余额",
+    hotBal: "待销毁的转账费",
+    burned: "累计销毁（0.5% 转账费）",
+    chainTiers: "链上程序已铸档位",
     ledgerOnchain: "账本：已兑换",
     recent: "最近的兑换",
     none: "还没有兑换。",
@@ -340,6 +347,8 @@ function App() {
                 </dd>
                 <dt>{t("mint")}</dt>
                 <dd>{addr(sum.exchange.mint)}</dd>
+                <dt>{t("program")}</dt>
+                <dd>{addr(sum.exchange.programId)}</dd>
                 <dt>{t("reserve")}</dt>
                 <dd>{addr(sum.exchange.reserveAddress)}</dd>
                 <dt>{t("hot")}</dt>
@@ -358,6 +367,12 @@ function App() {
                   <Line label={t("supply")} value={n(sum.exchange.reconciliation.mintSupply)} />
                   <Line label={t("reserveBal")} value={n(sum.exchange.reconciliation.reserveBalance)} />
                   <Line label={t("hotBal")} value={n(sum.exchange.reconciliation.hotBalance)} />
+                  {sum.exchange.reconciliation.detail.program && (
+                    <>
+                      <Line label={t("burned")} value={n(sum.exchange.reconciliation.detail.program.totalBurned)} />
+                      <Line label={t("chainTiers")} value={String(sum.exchange.reconciliation.detail.program.tiersMinted)} />
+                    </>
+                  )}
                   <Line label={t("ledgerOnchain")} value={n(sum.exchange.reconciliation.ledgerOnchain)} />
                 </div>
               )}

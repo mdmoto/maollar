@@ -653,6 +653,7 @@ export const transparencySummary = defineOperation({
     exchange: z.object({
       network: z.string().nullable(),
       mint: z.string().nullable(),
+      programId: z.string().nullable(),
       reserveAddress: z.string().nullable(),
       hotAddress: z.string().nullable(),
       paused: z.boolean(),
@@ -705,6 +706,7 @@ export const transparencySummary = defineOperation({
       exchange: {
         network: cfg.network,
         mint: cfg.mint,
+        programId: cfg.programId,
         reserveAddress: cfg.reserveAddress,
         hotAddress: cfg.hotAddress,
         paused: p.paused,

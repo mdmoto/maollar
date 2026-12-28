@@ -49,7 +49,7 @@ const services: Services = {
   features: { wallet: false },
   stripe: null,
   intake: { agentName: "seed", agentKey: null, extractor: null },
-  exchange: { network: null, mint: null, reserveAddress: null, hotAddress: null, limits: { minimum: "1", perTx: "1", perUserDay: "1", platformDay: "1" }, addressChangeDays: 7, freezeUrl: `${API_URL}/freeze` },
+  exchange: { network: null, mint: null, programId: null, reserveAddress: null, hotAddress: null, limits: { minimum: "1", perTx: "1", perUserDay: "1", platformDay: "1" }, addressChangeDays: 7, freezeUrl: `${API_URL}/freeze` },
   treeHead: { keyId: null, publicKey: null },
   price: { enabled: false, fetch: async () => null },
   auth: {

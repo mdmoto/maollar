@@ -104,7 +104,7 @@ export const walletNonces = pgTable("wallet_nonces", {
   expiresAt: ts("expires_at").notNull(),
 });
 
-/** 签名服务的发送记录：交易签名在广播前写入，重试前先查链上状态，保证同一笔不发两次 */
+/** 签名服务的发送记录：交易签名在广播前写入，重试前先查链上状态，保证同一笔不发两次（链上程序的序号再兜一层底） */
 export const payoutAttempts = pgTable(
   "payout_attempts",
   {
@@ -115,6 +115,8 @@ export const payoutAttempts = pgTable(
     address: text("address").notNull(),
     amount: numeric("amount", { precision: 38, scale: 8 }).notNull(),
     createdAt: ts("created_at").notNull(),
+    /** 链上程序的兑换序号（programs/maollar-protocol `exchange`）；改用链上程序之前的记录为空 */
+    seq: bigint("seq", { mode: "number" }),
   },
   (t) => [primaryKey({ columns: [t.exchangeId, t.attempt] }), index("payout_attempts_signature").on(t.signature)],
 );

@@ -26,7 +26,7 @@ beforeEach(async () => {
 
 describe("tree head anchoring", () => {
   it("signs the tree head, writes its root to a memo and records the anchor once confirmed", async () => {
-    const chain = memoryChain({ hot: 0n, reserve: 0n });
+    const chain = memoryChain();
     expect((await anchorTreeHead(db, chain, cfg)).state).toBe("empty");
     for (let i = 0; i < 5; i++) await event(i);
     const sent = await anchorTreeHead(db, chain, cfg);
@@ -46,7 +46,7 @@ describe("tree head anchoring", () => {
   });
 
   it("re-sends only after the memo transaction expired without landing", async () => {
-    const chain = memoryChain({ hot: 0n, reserve: 0n });
+    const chain = memoryChain();
     await event(1);
     chain.behaviour.drop = true;
     await anchorTreeHead(db, chain, cfg);

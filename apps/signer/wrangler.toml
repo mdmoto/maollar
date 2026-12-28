@@ -1,4 +1,4 @@
-# 兑换签名服务：与接口（maollar-api）分开部署，只有它持有热钱包私钥（docs/06 §13.5）
+# 兑换签名服务：与接口（maollar-api）分开部署，只有它持有兑换签名人和上报人的私钥（docs/06 §13.5）
 name = "maollar-signer"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -10,11 +10,11 @@ workers_dev = false
 EXCHANGE_NETWORK = "devnet"
 SOLANA_RPC_URL = "https://api.devnet.solana.com"
 # MAO_MINT = "<devnet-setup 输出的 mint 地址>"
-# MAO_RESERVE_ADDRESS = "<devnet-setup 输出的储备钱包地址>"
+# MAO_PROGRAM_ID = "<链上程序地址，programs/maollar-protocol>"
 # EXCHANGE_LIMITS = "1,5000,20000,1000000"   # 数额待定（docs/07 A26），须与接口一致
 # TREE_HEAD_KEY_ID = "<devnet-setup 输出>"
 # ANCHOR_EVERY_HOURS = "24"
-# 密钥用 `wrangler secret put` 设置，绝不写在这里：SIGNER_SECRET_KEY（热钱包）、TREE_HEAD_KEY（树头签名私钥）
+# 密钥用 `wrangler secret put` 设置，绝不写在这里：SIGNER_SECRET_KEY（兑换签名人）、SIGNER_REPORTER_KEY（上报人，可选）、TREE_HEAD_KEY（树头签名私钥）
 
 [triggers]
 crons = ["* * * * *"]

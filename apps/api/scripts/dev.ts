@@ -18,7 +18,7 @@ import { memoryStore } from "../src/files/store.js";
 import { OPERATIONS } from "../src/operations/index.js";
 import type { Services } from "../src/protocol/registry.js";
 import { seedCatalog } from "./dev-seed.js";
-import { anchorTreeHead, memoryChain, processPayouts, reconcile, type SignerConfig } from "@maollar/signer";
+import { anchorTreeHead, burnFees, issuance, memoryChain, processPayouts, reconcile, type SignerConfig } from "@maollar/signer";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BUYER_URL = process.env.BUYER_URL ?? "http://localhost:4174";
@@ -107,8 +107,9 @@ const services: Services = {
   exchange: {
     network: "localnet",
     mint: "LocalMaoMint111111111111111111111111111111",
-    reserveAddress: "LocalReserve11111111111111111111111111111",
-    hotAddress: "HotWa11et1111111111111111111111111111111111",
+    programId: "MaoProgram111111111111111111111111111111111",
+    reserveAddress: "DistributionVau1t11111111111111111111111111",
+    hotAddress: "Exchanger111111111111111111111111111111111",
     limits: { minimum: "1", perTx: "5000", perUserDay: "20000", platformDay: "1000000" },
     addressChangeDays: 7,
     freezeUrl: `${BUYER_URL}/freeze`,
@@ -176,15 +177,18 @@ app.post("/dev/pay/:orderId", async (c) => {
 
 serve({ fetch: app.fetch, port: PORT });
 
-// 本地签名服务：链是内存模拟的，假定创世 1 亿枚已铸造（热钱包 10 万，其余在储备）
-const chain = memoryChain({ hot: 100_000n * 10n ** 8n, reserve: (100_000_000n - 100_000n) * 10n ** 8n });
-const signerCfg: SignerConfig = { limits: services.exchange.limits, genesisAllowance: 100_000_000n * 10n ** 8n };
+// 本地签名服务：链上程序是内存模拟的（创世 1 亿枚已铸，第 1 档在发放金库里）
+const chain = memoryChain({ reportDelaySecs: 60n });
+const signerCfg: SignerConfig = { limits: services.exchange.limits, confirmWaitMs: 0, burnEveryMs: 60_000 };
 let ticks = 0;
 setInterval(() => {
   void (async () => {
     const r = await processPayouts(db, chain, signerCfg);
     if (r.sent.length || r.settled.length || r.failed.length) console.log(`[dev signer] ${JSON.stringify(r)}`);
     if (ticks++ % 10 === 0) {
+      chain.tick(30n);
+      await issuance(db, chain, signerCfg);
+      await burnFees(db, chain, signerCfg);
       await reconcile(db, chain, signerCfg);
       // 演示：每分钟锚定一次（生产默认每天）
       await anchorTreeHead(db, chain, { treeKey: { keyId: "dev-tree-1", privateKey: treeKeys.privateKey }, signEveryMs: 0, anchorEveryMs: 60_000 });

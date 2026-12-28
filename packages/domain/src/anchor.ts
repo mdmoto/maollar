@@ -21,6 +21,19 @@ export const anchorEvents = {
       txSignature: z.string().min(1).max(128),
     })
     .strict(),
+  /**
+   * 链上程序销毁了扣留的 0.5% 转账费（programs/maollar-protocol `harvest_and_burn`）。
+   * totalBurned 是链上程序累计销毁量；同一网络、同一累计量只记一次。
+   * 别人触发的销毁（程序允许任何人触发）由签名服务补记，txSignature 为 "external"。
+   */
+  MaoFeesBurned: z
+    .object({
+      network: z.enum(["devnet", "localnet"]),
+      amount: z.string().regex(/^\d+\.\d{8}$/),
+      totalBurned: z.string().regex(/^\d+\.\d{8}$/),
+      txSignature: z.string().min(1).max(128),
+    })
+    .strict(),
 };
 
 export const anchorMemo = (treeSize: number, rootHash: string) => `maomall:tree-head:v1:${treeSize}:${rootHash}`;
@@ -63,3 +76,28 @@ export const anchorProjectors: Record<string, Projector> = {
     );
   },
 };
+
+export const BURN_STREAM = "mao-burn";
+
+export async function recordBurn(db: Db, kernel: DomainKernel, input: z.infer<(typeof anchorEvents)["MaoFeesBurned"]>) {
+  const actor: Actor = { kind: "system", id: "signer" };
+  const key = `${input.network}:${input.totalBurned}`;
+  const r = await kernel.commit(db, {
+    ...eventInput(actor, BURN_STREAM, key, 0, "MaoFeesBurned", input),
+    idempotency: { scope: "system:burn", key },
+  });
+  return { seq: r.event.seq, duplicate: r.duplicate };
+}
+
+export type Burn = { network: string; amount: string; totalBurned: string; txSignature: string; at: string };
+
+export async function listBurns(db: Sql, limit = 20, network?: string): Promise<Burn[]> {
+  const { rows } = await db.query<{ public: unknown; occurred_at: unknown }>(
+    `SELECT public, occurred_at FROM events WHERE type = 'MaoFeesBurned' ${network ? "AND public->>'network' = $2" : ""} ORDER BY seq DESC LIMIT $1`,
+    network ? [limit, network] : [limit],
+  );
+  return rows.map((r) => {
+    const p = (typeof r.public === "string" ? JSON.parse(r.public) : r.public) as Record<string, string>;
+    return { network: p.network!, amount: p.amount!, totalBurned: p.totalBurned!, txSignature: p.txSignature!, at: new Date(String(r.occurred_at)).toISOString() };
+  });
+}

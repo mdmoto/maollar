@@ -41,6 +41,7 @@ export type Services = {
 export type ExchangeConfig = {
   network: "devnet" | "localnet" | null;
   mint: string | null;
+  programId: string | null;
   reserveAddress: string | null;
   hotAddress: string | null;
   limits: ExchangeLimits;
